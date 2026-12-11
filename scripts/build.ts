@@ -25,7 +25,7 @@ try {
     build: {
       outDir: output,
       manifest: true,
-      rolldownOptions: { input: ['src/index.css'] },
+      rolldownOptions: { input: ['src/index.css', 'scripts/orbit/main.ts'] },
     },
   });
   // SSR templates can import assets too; the stylesheet build does not discover them.
@@ -42,8 +42,11 @@ try {
   ) as Manifest;
   const css = manifest['src/index.css']?.file;
   if (!css) throw new Error('Missing production stylesheet.');
+  const orbit = manifest['scripts/orbit/main.ts'];
+  const orbitCss = orbit?.css?.[0];
+  if (!orbit?.file || !orbitCss) throw new Error('Missing flight assets.');
   const paths = renderer.pagePaths();
-  for (const path of [...paths, '/about/', '/404.html']) {
+  for (const path of [...paths, '/orbit/', '/about/', '/404.html']) {
     // Decode only the generated filename; the URL remains encoded in links and metadata.
     const file =
       path === '/404.html'
@@ -55,6 +58,7 @@ try {
       target,
       renderer.renderPage(path, {
         css: '/' + css,
+        orbit: { script: '/' + orbit.file, css: '/' + orbitCss },
       }).html,
     );
   }
@@ -73,12 +77,12 @@ try {
   await writeFile(join(output, '.nojekyll'), '');
   await rm(join(output, '.vite'), { recursive: true, force: true });
   await checkImageBudget(output);
-  await checkOutput(output);
+  await checkOutput(output, orbit);
   // Publish only validated output. Failed builds preserve the last successful site.
   await rm(resolve(root, 'dist'), { recursive: true, force: true });
   await rename(output, resolve(root, 'dist'));
   console.log(
-    `Generated ${paths.length} content pages, About redirect, and 404 page.`,
+    `Generated ${paths.length} content pages, game, About redirect, and 404 page.`,
   );
 } finally {
   await rm(work, { recursive: true, force: true });

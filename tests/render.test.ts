@@ -51,6 +51,15 @@ describe('static pages', () => {
     expect(doc.querySelector('a[download], a[href$=".pdf"]')).toBeNull();
     expect(doc.scripts).toHaveLength(0);
   });
+  it.each([undefined, '/assets/orbit.css'])('keeps the same CV markup on the hidden route with stylesheet %s', (css) => {
+    const orbit = { script: '/assets/orbit.js', css };
+    const result = renderPage('/orbit/', { ...assets, orbit });
+    const doc = new DOMParser().parseFromString(result.html, 'text/html');
+    expect(result.status).toBe(200);
+    expect(doc.body.innerHTML).toBe(parse('/cv/').body.innerHTML);
+    expect(doc.scripts[0]?.getAttribute('src')).toBe(orbit.script);
+    expect(renderPage('/cv/', { ...assets, orbit })).toEqual(renderPage('/cv/', assets));
+  });
   it('renders a blog index without an introductory heading', () => {
     const doc = parse('/blog/');
     expect(doc.querySelector('main')?.textContent).toBe('Nothing here yet.');

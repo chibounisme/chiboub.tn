@@ -58,6 +58,7 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
       ).toBeGreaterThan(10);
       expect(doc.querySelector('#root, canvas')).toBeNull();
       expect(doc.scripts).toHaveLength(0);
+      expect(doc.querySelector('[href*="/orbit"]')).toBeNull();
       expect(doc.querySelector('link[rel="preconnect"]')).toBeNull();
       const preloads = [...doc.querySelectorAll('link[rel="preload"]')].map(
         (link) => ({
@@ -131,8 +132,18 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
       expect.stringMatching(/^rock-404-small-[\w-]+\.webp$/),
       expect.stringMatching(/^integration-[\w-]+\.svg$/),
     ]));
-    const scripts = assets.filter((name) => name.endsWith('.js'));
-    expect(scripts).toHaveLength(0);
+    const orbit = new DOMParser().parseFromString(
+      await readFile(join(root, 'dist/orbit/index.html'), 'utf8'),
+      'text/html',
+    );
+    expect(orbit.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain('noindex');
+    expect(orbit.querySelector('article header h1')?.textContent).toBe('Mohamed Chiboub');
+    expect(orbit.querySelectorAll('link[rel="stylesheet"]')).toHaveLength(2);
+    expect(orbit.scripts).toHaveLength(1);
+    const script = orbit.scripts[0]!;
+    expect(script.type).toBe('module');
+    expect(assets.filter((name) => name.endsWith('.js')).map((name) => '/assets/' + name))
+      .toEqual([script.getAttribute('src')]);
     for (const name of assets.filter((name) => name.endsWith('.css'))) {
       const css = await readFile(join(root, 'dist/assets', name), 'utf8');
       expect(css).not.toMatch(/@font-face|url\(\s*['"]?https?:\/\//);
@@ -140,6 +151,7 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
     const sitemap = await readFile(join(root, 'dist/sitemap.xml'), 'utf8');
     expect(sitemap).toContain('/blog/integration-post/');
     expect(sitemap).toContain('<loc>https://chiboub.tn/cv/</loc>');
+    expect(sitemap).not.toContain('/orbit/');
     expect(await readFile(join(root, 'dist/CNAME'), 'utf8')).toContain(
       'chiboub.tn',
     );
