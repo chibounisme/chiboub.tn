@@ -41,15 +41,16 @@ export default defineConfig({
   },
 });
 
-// Development renders the same templates as the build. No client app or hydration.
+// Development renders the same templates as the build.
 function staticPreview(): Plugin {
   return {
     name: 'static-page-preview',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+        const orbit = pathname === '/orbit' || pathname === '/orbit/';
         if (
-          !req.headers.accept?.includes('text/html') ||
+          (!orbit && !req.headers.accept?.includes('text/html')) ||
           pathname.startsWith('/src/') ||
           pathname.startsWith('/@')
         ) {
@@ -61,6 +62,7 @@ function staticPreview(): Plugin {
           )) as typeof Renderer;
           const result = renderer.renderPage(pathname, {
             css: '/src/index.css?direct',
+            orbit: { script: '/scripts/orbit/main.ts' },
           });
           res.statusCode = result.status;
           res.setHeader('Content-Type', 'text/html; charset=utf-8');

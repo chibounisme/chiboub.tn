@@ -21,7 +21,7 @@ function* elements(node: DefaultTreeAdapterMap['node']): Generator<DefaultTreeAd
 }
 
 // Validate the actual artifact, including every real post and copied public file.
-export async function checkOutput(root: string) {
+export async function checkOutput(root: string, orbit?: { file: string; assets?: string[] }) {
   const files = new Set<string>();
   for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
     if (entry.isSymbolicLink()) throw new Error(`Symlink in output: ${entry.name}`);
@@ -57,9 +57,12 @@ export async function checkOutput(root: string) {
     }
   }
 
+  if (orbit) {
+    for (const asset of orbit.assets ?? []) reference('/' + asset, orbit.file, true);
+  }
   for (const file of files) {
     const extension = extname(file).toLowerCase();
-    if (!infrastructure.has(file) && !allowedExtensions.has(extension)) {
+    if (file !== orbit?.file && !infrastructure.has(file) && !allowedExtensions.has(extension)) {
       throw new Error(`Unexpected published file: ${file}`);
     }
     if (extension === '.css') {
@@ -75,7 +78,9 @@ export async function checkOutput(root: string) {
     for (const element of elements(parse(html))) {
       const attrs = Object.fromEntries(element.attrs.map(({ name, value }) => [name, value]));
       const tag = element.tagName;
-      if (['script', 'iframe', 'object', 'embed', 'base'].includes(tag) ||
+      const gameScript = file === 'orbit/index.html' && orbit && attrs.src === '/' + orbit.file &&
+        attrs.type === 'module' && element.attrs.length === 2 && element.childNodes.length === 0;
+      if ((tag === 'script' && !gameScript) || ['iframe', 'object', 'embed', 'base'].includes(tag) ||
         Object.keys(attrs).some((name) => /^on/i.test(name)) ||
         Object.values(attrs).some((value) => /^\s*javascript:/i.test(value))) {
         throw new Error(`Executable content or base URL in ${file}: <${tag}>`);
