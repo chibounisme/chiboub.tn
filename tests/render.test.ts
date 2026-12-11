@@ -13,31 +13,48 @@ beforeEach(() => {
 });
 
 describe('static pages', () => {
+  it.each(['/', '/blog/', '/cv/'])('matches the page title to the active link on %s', (path) => {
+    const doc = parse(path);
+    const active = doc.querySelectorAll('nav a[aria-current="page"]');
+    expect(active).toHaveLength(1);
+    expect(active[0]?.getAttribute('href')).toBe(path);
+    expect(doc.title).toBe(active[0]?.textContent);
+    expect(doc.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe(doc.title);
+  });
   it('renders the complete homepage, native navigation, and no React runtime', () => {
     const doc = parse('/');
-    expect(doc.title).toBe('About me');
     expect(doc.querySelector('main')?.textContent).toContain(
       'I\'m Mohamed Chiboub',
     );
     expect(
       [...doc.querySelectorAll('nav a')].map((a) => a.textContent),
-    ).toEqual(['About me', 'Blog', 'GitHub', 'LinkedIn']);
-    expect(doc.querySelector('nav a[aria-current]')?.getAttribute('href')).toBe(
-      '/',
-    );
+    ).toEqual(['About me', 'Blog', 'CV', 'GitHub', 'LinkedIn']);
+    expect(
+      [...doc.querySelectorAll('nav a[target="_blank"]')].map((a) => a.textContent),
+    ).toEqual(['GitHub', 'LinkedIn']);
     expect(doc.querySelector('main h1, canvas, footer')).toBeNull();
     expect(doc.querySelector('main')?.id).toBe('main-content');
     expect(doc.scripts).toHaveLength(0);
-    expect(pagePaths()).toEqual(['/', '/blog/']);
+    expect(pagePaths()).toEqual(['/', '/blog/', '/cv/']);
+  });
+  it('renders the CV as a standalone web page without downloads', () => {
+    expect(renderPage('/cv', assets).status).toBe(200);
+    const doc = parse('/cv/');
+    expect(
+      doc.querySelector('link[rel="canonical"]')?.getAttribute('href'),
+    ).toBe('https://chiboub.tn/cv/');
+    expect(doc.querySelector('main h1')?.textContent).toBe('Mohamed Chiboub');
+    expect(doc.querySelector('main')?.textContent).toContain('Medius');
+    expect(doc.querySelector('main a[target="_blank"]')?.textContent).toBe(
+      'Medius Copilot for Expense',
+    );
+    expect(doc.querySelector('a[download], a[href$=".pdf"]')).toBeNull();
+    expect(doc.scripts).toHaveLength(0);
   });
   it('renders a blog index without an introductory heading', () => {
     const doc = parse('/blog/');
-    expect(doc.title).toBe('Blog');
     expect(doc.querySelector('main')?.textContent).toBe('Nothing here yet.');
     expect(doc.querySelector('h1')).toBeNull();
-    expect(doc.querySelector('nav a[aria-current]')?.getAttribute('href')).toBe(
-      '/blog/',
-    );
     expect(
       doc.querySelector('link[rel="canonical"]')?.getAttribute('href'),
     ).toBe('https://chiboub.tn/blog/');

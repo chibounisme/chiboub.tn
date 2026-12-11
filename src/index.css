@@ -17,3 +17,30 @@
   --color-site-accent-dim: #b7c59d;
   --color-site-surface-border: #343c32;
 }
+
+html {
+  scrollbar-gutter: stable both-edges;
+}
+
+@layer components {
+  a {
+    @apply hover:text-site-accent focus-visible:text-site-accent;
+  }
+
+  article > header > h1 {
+    @apply text-[clamp(1.6rem,4vw,1.85rem)] leading-[1.35] font-medium tracking-[-0.025em] wrap-anywhere;
+  }
+
+  article h2 {
+    @apply mt-9 mb-4 text-[1.22rem] leading-normal font-medium mobile:text-[1.18rem];
+  }
+
+  article a {
+    @apply text-site-accent underline decoration-site-accent-dim hover:text-white focus-visible:text-white;
+  }
+}
+
+a[target='_blank' i]::after {
+  content: '\202f↗\fe0e' / '';
+  font-size: 0.85em;
+}

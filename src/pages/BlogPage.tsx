@@ -8,7 +8,7 @@ export default function BlogPage() {
     <section aria-label="Blog">
       {posts.length
         ? (
-            <ul className="mt-7 w-full max-w-full list-none p-0">
+            <ul className="w-full max-w-full list-none p-0">
               {posts.map((post) => (
                 <li
                   key={post.slug}
@@ -32,7 +32,7 @@ export default function BlogPage() {
             </ul>
           )
         : (
-            <p className="my-10 text-sm text-site-text-dim">Nothing here yet.</p>
+            <p className="text-sm text-site-text-dim">Nothing here yet.</p>
           )}
     </section>
   );

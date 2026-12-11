@@ -1,15 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReactNode } from 'react';
-import Layout from './components/Layout';
+import Layout, { type Page } from './components/Layout';
 import AboutPage from './pages/AboutPage';
 import BlogPage from './pages/BlogPage';
+import CvPage from './pages/CvPage';
 import PostPage from './pages/PostPage';
 import NotFoundPage from './pages/NotFoundPage';
 import { getAllPosts, getPostBySlug } from './lib/posts';
 
 export const siteUrl = 'https://chiboub.tn';
 const siteDescription =
-  'Mohamed Chiboub, software engineer. Notes on building software for the web.';
+  'Mohamed Chiboub, AI engineer. Notes on building AI assistants and developer tools.';
 export interface Assets {
   css: string;
 }
@@ -18,6 +19,7 @@ export function pagePaths() {
   return [
     '/',
     '/blog/',
+    '/cv/',
     ...getAllPosts().map((post) => `/blog/${encodeURIComponent(post.slug)}/`),
   ];
 }
@@ -27,7 +29,7 @@ export function renderPage(pathname: string, assets: Assets) {
   let title = 'Page not found';
   let description = siteDescription;
   let canonical = siteUrl + '/404.html';
-  let page: 'about' | 'blog' | 'not-found' = 'not-found';
+  let page: Page = 'not-found';
   let content: ReactNode = <NotFoundPage />;
   let published: string | undefined;
   let status = 404;
@@ -73,6 +75,14 @@ export function renderPage(pathname: string, assets: Assets) {
     description = 'Articles by Mohamed Chiboub about software development.';
     page = 'blog';
     content = <BlogPage />;
+    status = 200;
+  } else if (path === '/cv') {
+    title = 'CV';
+    canonical = siteUrl + '/cv/';
+    description =
+      'Mohamed Chiboub’s CV. AI engineer working on Medius Copilot, AI agents and developer tools.';
+    page = 'cv';
+    content = <CvPage />;
     status = 200;
   } else if (path.startsWith('/blog/')) {
     let slug = '';
@@ -122,7 +132,7 @@ export function renderPage(pathname: string, assets: Assets) {
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <link rel="stylesheet" href={assets.css} />
         </head>
-        <body className="font-sans text-base leading-[1.8] text-site-text selection:bg-site-accent selection:text-site-bg [&_:where(:focus-visible)]:outline-2 [&_:where(:focus-visible)]:outline-offset-5 [&_:where(:focus-visible)]:outline-site-accent [&_:where(a:hover)]:text-site-accent [&_a]:decoration-1 [&_a]:underline-offset-5 [&_svg]:max-w-full">
+        <body className="font-sans text-base leading-[1.8] text-site-text selection:bg-site-accent selection:text-site-bg [&_:where(:focus-visible)]:outline-2 [&_:where(:focus-visible)]:outline-offset-5 [&_:where(:focus-visible)]:outline-site-accent [&_a]:decoration-1 [&_a]:underline-offset-5 [&_svg]:max-w-full">
           <Layout page={page}>{content}</Layout>
         </body>
       </html>,
