@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react';
+import Link from './Link';
+
+export type Page = 'about' | 'blog' | 'cv' | 'not-found';
 
 export default function Layout({
   children,
   page,
 }: {
   children: ReactNode;
-  page: 'about' | 'blog' | 'not-found';
+  page: Page;
 }) {
   const navLinkClassName =
     'inline-flex min-h-11 items-center no-underline aria-[current=page]:text-site-text aria-[current=page]:underline';
@@ -21,7 +24,7 @@ export default function Layout({
       <div className="mx-auto w-full max-w-[580px]">
         <header className="mb-12 mobile:mb-9">
           <nav
-            className="flex flex-wrap items-center gap-6 text-sm leading-[1.8] text-site-text-dim"
+            className="flex flex-wrap items-center gap-x-6 text-sm leading-[1.8] text-site-text-dim mobile:gap-x-4 mobile:max-[350px]:gap-x-2"
             aria-label="Main navigation"
           >
             <a
@@ -40,16 +43,23 @@ export default function Layout({
             </a>
             <a
               className={navLinkClassName}
+              href="/cv/"
+              aria-current={page === 'cv' ? 'page' : undefined}
+            >
+              CV
+            </a>
+            <Link
+              className={navLinkClassName}
               href="https://github.com/chibounisme"
             >
               GitHub
-            </a>
-            <a
+            </Link>
+            <Link
               className={navLinkClassName}
               href="https://www.linkedin.com/in/chiboub/"
             >
               LinkedIn
-            </a>
+            </Link>
           </nav>
         </header>
         <main id="main-content" tabIndex={-1} className="focus:outline-none">

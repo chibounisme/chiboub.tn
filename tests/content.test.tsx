@@ -56,6 +56,7 @@ it('renders MDX as readable HTML with highlighted code and native links', () => 
   expect(document.querySelector('img')?.getAttribute('loading')).toBe('lazy');
   const external = document.querySelector('a[target="_blank"]');
   expect(external?.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(external?.getAttribute('aria-description')).toBe('Opens in a new tab');
   expect(document.querySelector('a[href="/about"]')).not.toBeNull();
 });
 
@@ -73,6 +74,7 @@ it('preserves authored link attributes and secures new tabs', () => {
         Download
       </Anchor>
       <Anchor href="mailto:hello@example.com">Email</Anchor>
+      <Anchor href="/blog/" target="_blank">Blog</Anchor>
     </>,
   );
   expect(document.querySelector('a[target="_self"]')?.getAttribute('rel')).toBe(
@@ -87,6 +89,9 @@ it('preserves authored link attributes and secures new tabs', () => {
   expect(
     document.querySelector('a[href^="mailto:"]')?.getAttribute('target'),
   ).toBeNull();
+  expect(
+    [...document.querySelectorAll('a[aria-description]')].map((a) => a.textContent),
+  ).toEqual(['Reference', 'Blog']);
 });
 
 it('rejects filenames that would overwrite generated routes', () => {
