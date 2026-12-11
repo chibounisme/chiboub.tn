@@ -59,19 +59,19 @@ it.each([
   });
 });
 
-it('allows only the bundled module on the hidden game page', () => fixture(async (root) => {
-  const game = { file: 'assets/orbit.js' };
+it('allows only the bundled module on the hidden CV page', () => fixture(async (root) => {
+  const orbit = { file: 'assets/orbit.js' };
   const script = '<script type="module" src="/assets/orbit.js"></script>';
   await mkdir(join(root, 'orbit'));
-  await writeFile(join(root, game.file), 'export {}');
+  await writeFile(join(root, orbit.file), 'export {}');
   const path = join(root, 'orbit/index.html');
   await writeFile(path, page(script));
-  await expect(checkOutput(root, game)).resolves.toBeUndefined();
+  await expect(checkOutput(root, orbit)).resolves.toBeUndefined();
   await writeFile(join(root, 'index.html'), page(script));
-  await expect(checkOutput(root, game)).rejects.toThrow('Executable content');
+  await expect(checkOutput(root, orbit)).rejects.toThrow('Executable content');
   await writeFile(join(root, 'index.html'), page());
   await writeFile(path, page(script + '<script>alert(1)</script>'));
-  await expect(checkOutput(root, game)).rejects.toThrow('Executable content');
+  await expect(checkOutput(root, orbit)).rejects.toThrow('Executable content');
 }));
 
 it('limits compressed HTML size', () => fixture(async (root) => {

@@ -44,7 +44,7 @@ try {
   if (!css) throw new Error('Missing production stylesheet.');
   const orbit = manifest['scripts/orbit/main.ts'];
   const orbitCss = orbit?.css?.[0];
-  if (!orbit?.file || !orbitCss) throw new Error('Missing flight assets.');
+  if (!orbit?.file || !orbitCss) throw new Error('Missing animation assets.');
   const paths = renderer.pagePaths();
   for (const path of [...paths, '/orbit/', '/about/', '/404.html']) {
     // Decode only the generated filename; the URL remains encoded in links and metadata.
@@ -82,7 +82,7 @@ try {
   await rm(resolve(root, 'dist'), { recursive: true, force: true });
   await rename(output, resolve(root, 'dist'));
   console.log(
-    `Generated ${paths.length} content pages, game, About redirect, and 404 page.`,
+    `Generated ${paths.length} content pages, CV animation, About redirect, and 404 page.`,
   );
 } finally {
   await rm(work, { recursive: true, force: true });

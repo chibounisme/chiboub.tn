@@ -1,136 +1,119 @@
-import { describe, expect, it } from 'vitest';
-import { domain, Flight, height, radius, seedOf, step, width, type Cue } from '../scripts/orbit/course';
-import { Camera } from '../scripts/orbit/scene';
-import { World } from '../scripts/orbit/world';
+import { describe, expect, it, vi } from 'vitest';
+import { camera, duration, type Vec } from '../scripts/orbit/camera';
+import { mesh, stride } from '../scripts/orbit/mesh';
+import { trace } from '../scripts/orbit/outlines';
+import type { Layout } from '../scripts/orbit/type';
 
-function fly(seed: number, rate: number, boost = false, endless = false) {
-  const sounds: Cue[] = [];
-  const game = new Flight(seed, endless, (event) => sounds.push(event));
-  game.boosting = boost;
-  while (!game.home && game.time < 76) {
-    game.aim(game.gateX, game.gateY);
-    game.advance(1 / rate);
+it('retains the counter and separate dot when tracing and extruding a printed glyph', () => {
+  const width = 32;
+  const data = new Uint8ClampedArray(4 * width * width);
+  for (let i = 0; i < width * width; i++) {
+    const r = Math.hypot(i % width - 15.5, Math.floor(i / width) - 18.5);
+    const dot = Math.hypot(i % width - 15.5, Math.floor(i / width) - 3) < 2;
+    if (dot || (r < 11 && r > 6)) data[i * 4 + 3] = 255;
   }
-  return { game, sounds };
-}
-
-describe('Home Signal', () => {
-  it('repeats a route from the same CV, with a different path after changes', () => {
-    const firstTarget = (text: string) => {
-      const game = new Flight(seedOf(text));
-      while (game.time < 5) game.advance(0.1);
-      return [game.gateX, game.gateY];
+  const shape = trace({ data, width, height: width, colorSpace: 'srgb' }, width, 0, width);
+  expect(shape.rings).toHaveLength(3);
+  expect(shape.hole!.x).toBeCloseTo(0.5, 2);
+  expect(shape.hole!.y).toBeCloseTo(13 / 32, 2);
+  expect(shape.hole!.radius).toBeGreaterThan(0.165);
+  const vertices = mesh([{ shape, x: 0, y: 0, em: 1, ink: 1 }], 0.62);
+  expect(vertices.length % (stride * 3)).toBe(0);
+  expect(vertices.every(Number.isFinite)).toBe(true);
+  let back = 0;
+  for (let i = 0; i < vertices.length; i += 3 * stride) {
+    back = Math.min(back, vertices[i + 2]!, vertices[i + stride + 2]!, vertices[i + stride * 2 + 2]!);
+    const side = (a: number, b: number) => {
+      const u = i + stride * a;
+      const v = i + stride * b;
+      return (vertices[u]! - 0.5) * (vertices[v + 1]! - 13 / 32) -
+        (vertices[v]! - 0.5) * (vertices[u + 1]! - 13 / 32);
     };
-    expect(firstTarget('CHIBOUB.TN')).toEqual(firstTarget('CHIBOUB.TN'));
-    expect(firstTarget('CHIBOUB.TN')).not.toEqual(firstTarget('new page'));
-  });
+    const edges = [side(0, 1), side(1, 2), side(2, 0)];
+    if (edges.every((d) => d > 0) || edges.every((d) => d < 0)) throw new Error('A triangle covers the opening');
+  }
+  expect(back).toBeCloseTo(-0.62);
+});
 
-  it.each([24, 30, 60, 90, 144])('flies the same course at %i Hz', (rate) => {
-    const { game, sounds } = fly(216, rate);
-    expect(game.home).toBe(true);
-    expect(game.count).toBe(domain.length);
-    expect(game.score).toBe(2550);
-    expect(game.missed).toBe(0);
-    expect(game.perfect).toBe(10);
-    expect(sounds.filter((cue) => cue === 'warp')).toHaveLength(4);
-    expect(sounds.filter((cue) => cue === 'home')).toHaveLength(1);
-    expect(sounds.at(-1)).toBe('home');
-  });
+const layout: Layout = {
+  x: 3, y: -6, height: 24, headX: -2.72, headWidth: 8.08, roleX: -5.52, roleY: -1.17,
+  roleWidth: 2.47, radius: 0.152, spark: [-0.89, 0.4], dot: [0.25, 0.16],
+};
 
-  it('stays reachable with boost across different seeds', () => {
-    for (const seed of [0, 2566, 0xffffffff, seedOf('Home'), 4002686394]) {
-      const { game, sounds } = fly(seed, 30, true);
-      expect(game.perfect).toBe(10);
-      expect(game.missed).toBe(0);
-      expect(game.time).toBeLessThan(32);
-      expect(sounds.filter((cue) => cue === 'thrust')).toHaveLength(1);
-    }
-  });
-
-  it('keeps free flight going after the last signal', () => {
-    const { game, sounds } = fly(216, 60, true, true);
-    expect(game.home).toBe(false);
-    expect(game.count).toBeGreaterThan(domain.length * 2);
-    expect(sounds).not.toContain('home');
-  });
-
-  it('brings a missed gate back without losing the previous letter', () => {
-    const game = new Flight(93);
-    while (game.time < 5) game.advance(0.1);
-    const target = [game.gateX, game.gateY];
-    expect(game.count).toBe(1);
-    const score = game.score;
-    while (game.time < 11) game.advance(0.1);
-    expect(game.missed).toBe(1);
-    expect(game.score).toBe(score);
-    expect([game.gateX, game.gateY]).toEqual(target);
-    game.aim(game.gateX, game.gateY);
-    while (game.time < 15) game.advance(0.1);
-    expect(game.count).toBe(2);
-    expect(game.stage).toBe(1);
-  });
-
-  it('scores off-centre passes and rejects misses just outside the ring', () => {
-    const game = new Flight(153);
-    game.x = radius - 0.05;
-    game.z = 0.005;
-    game.advance(step);
-    expect(game.count).toBe(1);
-    expect(game.score).toBeLessThan(200);
-    expect(game.perfect).toBe(0);
-    game.x = game.gateX - radius - 0.05;
-    game.y = game.gateY;
-    game.z = 0;
-    game.advance(step);
-    expect(game.count).toBe(1);
-    expect(game.missed).toBe(1);
-  });
-
-  it('clamps input, stops thrust on release and caps stalled frames', () => {
-    const game = new Flight(32);
-    game.horizontal = 1;
-    game.vertical = -1;
-    game.boosting = true;
-    for (let i = 0; i < 24; i++) game.advance(0.1);
-    expect(game.x).toBe(width);
-    expect(game.y).toBe(-height);
-    game.release();
-    const before = game.time;
-    game.advance(5);
-    expect(game.time - before).toBeLessThanOrEqual(0.12);
-    expect(game.thrust).toBeLessThan(0.7);
-    expect(Math.abs(game.vx)).toBeLessThan(2);
-  });
-
-  it.each([0.46, 1, 16 / 9, 21 / 9])('matches screen and world coordinates at aspect %f', (aspect) => {
-    const cam = new Camera();
-    const game = new Flight(81);
-    game.x = -2;
-    game.y = 1;
-    game.vx = -6.4;
-    game.gateX = 2.6;
-    game.gateY = -0.7;
-    cam.update(game, aspect, 0);
-    const [x, y] = cam.project(game.gateX, game.gateY, game.z);
-    cam.steer(game, x, y);
-    expect(game.aimX).toBe(game.gateX);
-    expect(game.aimY).toBe(game.gateY);
-    for (let i = 0; i < 14; i++) game.advance(0.1);
-    expect(game.error).toBeLessThan(0.01);
-  });
-
-  it('builds finite 3D meshes in all five sectors and the arrival scene', () => {
-    const world = new World(37);
-    for (let sector = 0; sector < 6; sector++) {
-      const game = new Flight(37);
-      game.count = sector * 2;
-      game.time = sector * 9;
-      world.build(game, 1.7, 0);
-      for (const batch of [world.opaque, world.light]) {
-        expect(batch.length % 24).toBe(0);
-        expect(batch.length).toBeGreaterThan(0);
-        expect(batch.data.subarray(0, batch.length).every(Number.isFinite)).toBe(true);
+describe.each([16 / 9, 4 / 3, 390 / 844, 320 / 800])('camera at aspect ratio %f', (aspect) => {
+  it('starts and ends precisely on the document plane', () => {
+    for (const t of [0, duration]) {
+      const frame = camera(layout, aspect, t);
+      expect(frame.eye[0]).toBeCloseTo(layout.x);
+      expect(frame.eye[1]).toBeCloseTo(layout.y);
+      expect(frame.eye[2] / frame.lens).toBeCloseTo(layout.height);
+      expect(frame.forward[2]).toBeCloseTo(-1);
+      expect(frame.right[0]).toBeCloseTo(1);
+      expect(frame.up[1]).toBeCloseTo(1);
+      expect(frame.mood).toBe(0);
+      for (const [x, y, z, scale] of frame.layers) {
+        expect(Math.hypot(x, y, z)).toBe(0);
+        expect(scale).toBe(1);
       }
     }
   });
+
+  it('clears both sides of the letter, then frames the full role during the reveal', () => {
+    let passage = 0;
+    let returnPath = Infinity;
+    let widest = 0;
+    for (let i = 0; i <= duration * 30; i++) {
+      const t = i / 30;
+      const { eye, right, forward, layers, lens } = camera(layout, aspect, t);
+      if (eye[2] <= 0 && eye[2] >= -0.62) {
+        if (t <= 13) passage = Math.max(passage, Math.hypot(eye[0], eye[1]));
+        else returnPath = Math.min(returnPath, -eye[1] - 0.5);
+      }
+      if (t < 13.5 || t > 19.4) continue;
+      const [x, y, z, scale] = layers[1]!;
+      for (const edge of [-0.5, 0.5]) {
+        const p = [
+          x + scale * (layout.roleX + edge * layout.roleWidth) - eye[0],
+          y + scale * layout.roleY - eye[1], z - eye[2],
+        ];
+        const dot = (v: Vec) => v.reduce((sum, value, j) => sum + value * p[j]!, 0);
+        widest = Math.max(widest, Math.abs(lens * dot(right) / (dot(forward) * aspect)));
+      }
+    }
+    expect(passage).toBeGreaterThan(0);
+    expect(passage).toBeLessThan(layout.radius);
+    expect(Number.isFinite(returnPath)).toBe(true);
+    expect(returnPath).toBeGreaterThan(0);
+    expect(widest).toBeLessThan(0.46);
+  });
+});
+
+it('honours reduced motion and restores the original CV, scroll and focus after Escape', async () => {
+  document.body.innerHTML = '<div><article><header><p>Test.</p></header></article></div>';
+  const page = document.querySelector('div')!;
+  const original = page.innerHTML;
+  const restore = vi.fn();
+  vi.stubGlobal('scrollTo', restore);
+  vi.stubGlobal('scrollY', 137);
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => new DOMRect() });
+  const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
+  await import('../scripts/orbit/main');
+  const button = document.querySelector('button')!;
+  button.focus();
+  button.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
+  expect(page.inert).toBe(true);
+  expect(document.documentElement.classList.contains('orbit-light')).toBe(true);
+  expect(context).not.toHaveBeenCalled();
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' }));
+  frames.shift()!(performance.now() + 500);
+  expect(document.querySelector('canvas')).toBeNull();
+  expect(page.inert).toBe(false);
+  expect(page.innerHTML).toBe(original);
+  expect(restore).toHaveBeenCalledWith(0, 137);
+  expect(document.activeElement).toBe(button);
+  Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
 });

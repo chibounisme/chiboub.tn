@@ -78,9 +78,9 @@ export async function checkOutput(root: string, orbit?: { file: string; assets?:
     for (const element of elements(parse(html))) {
       const attrs = Object.fromEntries(element.attrs.map(({ name, value }) => [name, value]));
       const tag = element.tagName;
-      const gameScript = file === 'orbit/index.html' && orbit && attrs.src === '/' + orbit.file &&
+      const orbitScript = file === 'orbit/index.html' && orbit && attrs.src === '/' + orbit.file &&
         attrs.type === 'module' && element.attrs.length === 2 && element.childNodes.length === 0;
-      if ((tag === 'script' && !gameScript) || ['iframe', 'object', 'embed', 'base'].includes(tag) ||
+      if ((tag === 'script' && !orbitScript) || ['iframe', 'object', 'embed', 'base'].includes(tag) ||
         Object.keys(attrs).some((name) => /^on/i.test(name)) ||
         Object.values(attrs).some((value) => /^\s*javascript:/i.test(value))) {
         throw new Error(`Executable content or base URL in ${file}: <${tag}>`);
