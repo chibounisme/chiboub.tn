@@ -2,6 +2,7 @@
 
 @source './components';
 @source './pages';
+@source not './pages/OrbitPage.tsx';
 @source './content';
 @source './render.tsx';
 

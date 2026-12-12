@@ -26,7 +26,7 @@ try {
       outDir: output,
       manifest: true,
       rolldownOptions: {
-        input: ['src/index.css', 'scripts/orbit/main.ts'],
+        input: ['src/index.css', 'scripts/orbit/orbit.css', 'scripts/orbit/main.ts'],
         output: {
           codeSplitting: { groups: [{ name: 'three-core', test: /three\.core\.js$/ }] },
           comments: { legal: true },
@@ -50,7 +50,7 @@ try {
   const css = manifest['src/index.css']?.file;
   if (!css) throw new Error('Missing production stylesheet.');
   const orbit = manifest['scripts/orbit/main.ts'];
-  const orbitCss = orbit?.css?.[0];
+  const orbitCss = manifest['scripts/orbit/orbit.css']?.file;
   if (!orbit?.file || !orbitCss) throw new Error('Missing animation assets.');
   const modules = new Set([orbit]);
   for (const part of modules) {
@@ -100,7 +100,7 @@ try {
   await rm(resolve(root, 'dist'), { recursive: true, force: true });
   await rename(output, resolve(root, 'dist'));
   console.log(
-    `Generated ${paths.length} content pages, CV animation, About redirect, and 404 page.`,
+    `Generated ${paths.length} content pages, Orbit film, About redirect, and 404 page.`,
   );
 } finally {
   await rm(work, { recursive: true, force: true });

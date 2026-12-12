@@ -62,7 +62,7 @@ function staticPreview(): Plugin {
           )) as typeof Renderer;
           const result = renderer.renderPage(pathname, {
             css: '/src/index.css?direct',
-            orbit: { script: '/scripts/orbit/main.ts' },
+            orbit: { script: '/scripts/orbit/main.ts', css: '/scripts/orbit/orbit.css?direct' },
           });
           res.statusCode = result.status;
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
