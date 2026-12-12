@@ -24,7 +24,6 @@ html, body {
   user-select: none;
   -webkit-user-select: none;
   touch-action: pinch-zoom;
-  background: radial-gradient(ellipse at center, #13243b, #080e1e 36%, #030712 72%);
 }
 
 canvas, #curtain {
@@ -40,23 +39,12 @@ canvas, #curtain {
 }
 
 #curtain {
-  background: radial-gradient(ellipse at center, #11213a, #070d1c 38%, #030712 73%);
-  transition: opacity 450ms ease, visibility 450ms;
+  background: radial-gradient(circle at calc(50% + 14.3vmin) calc(50% - 18.5vmin), #56351d, #101117 34vmin, #02050b 68vmin);
+  transition: opacity 420ms ease, visibility 420ms;
   text-align: center;
 }
 
-#curtain::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(circle at 36px 26px, #fce4bd77, transparent 1.1px) 0 0 / 157px 163px,
-    radial-gradient(circle at 90px 63px, #a9e6ff6b, transparent 1.5px) 0 0 / 337px 273px,
-    radial-gradient(circle at 11px 47px, #88bfff57, transparent 1px) 0 0 / 83px 103px;
-  mask-image: radial-gradient(ellipse, #000 15%, #0001 88%);
-}
-
-:is([data-state="playing"], [data-state="paused"]) #curtain {
+:is([data-state="playing"], [data-state="paused"], [data-state="ended"]) #curtain {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -66,48 +54,56 @@ canvas, #curtain {
   transition: none;
 }
 
-#beacon {
+#curtain::before, #beacon, #caption {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  width: clamp(80px, 22vmin, 142px);
+  left: calc(50% - 4.6vmin);
+  top: calc(50% - 2.1vmin);
   transform: translate(-50%, -50%);
-  color: #ffd69b;
+}
+
+#curtain::before {
+  content: "";
+  width: 113vmin;
+  height: 16vmin;
+  border-radius: 50%;
+  border: 1px solid #f4bf805c;
+  box-shadow: 0 0 0 0.9vmin #ecc48b0d, 0 0 0 2vmin #96bfee0a, inset 0 0 12px #ffc6652b;
+  transform: translate(-50%, -50%) rotate(-18deg);
+}
+
+#beacon {
+  width: 49.6vmin;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 88% 17%, #664123, #161622 36%, #040810 68%);
+  box-shadow: inset -1px 1px 3px #ffe9beaa, -1px 1px 3px #6cbbff, 0 0 4vmin #4a99ff26;
 }
 
 #beacon::before, #beacon::after {
   content: "";
   position: absolute;
-  top: 50%;
-  left: 50%;
+  top: 17%;
+  left: 88%;
   transform: translate(-50%, -50%);
 }
 
 #beacon::before {
-  width: 14px;
-  height: 14px;
+  width: 4vmin;
+  aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle at 36% 27%, white, #ffedbe 14%, #f1a45c 30%, #4b314a 56%, #112640 68%, #c7f7ff);
-  box-shadow: 0 0 4px #ffeaaa, 0 0 18px #ffb256a3, 0 0 66px 12px #ff985f52;
+  background: #fffef8;
+  box-shadow: 0 0 2vmin #ffda95, 0 0 9vmin 4vmin #ffb86596;
+  animation: dawn 1.8s ease-out both;
 }
 
 #beacon::after {
-  width: 140%;
-  height: 2px;
-  background: radial-gradient(ellipse, #fff8d9, #e8965733 38%, transparent 70%);
-}
-
-#beacon svg {
-  display: block;
-  width: 100%;
-  stroke-width: 0.85;
-  animation: drift 12s linear infinite;
+  width: 62vmin;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffe4aa8a, transparent);
 }
 
 #caption {
-  position: absolute;
-  top: calc(50% + clamp(45px, 13vmin, 84px));
-  width: 100%;
+  width: min(90vw, 445px);
 }
 
 h1, #status {
@@ -124,6 +120,8 @@ h1, #status {
   font-weight: 450;
   letter-spacing: 0.19em;
   color: #abbed7;
+  max-width: max(130px, 37vmin);
+  margin-inline: auto;
 }
 
 #status:empty {
@@ -181,7 +179,7 @@ button:active {
   margin-top: 6px;
 }
 
-#sound span {
+button span {
   padding-right: 5px;
 }
 
@@ -195,7 +193,8 @@ button svg {
   stroke-width: 1.65;
 }
 
-[aria-label="Pause"] .play-icon, [aria-label="Play"] .pause-icon,
+#play:not([aria-label="Replay"]) span,
+[aria-label="Pause"] .play-icon, #play:not([aria-label="Pause"]) .pause-icon,
 [aria-label="Unmute"] .sound-icon, [aria-label="Mute"] :is(.muted-icon, span),
 [aria-label="Enter fullscreen"] .shrink-icon, [aria-label="Exit fullscreen"] .expand-icon {
   display: none;
@@ -209,28 +208,11 @@ noscript {
   background: #030712;
 }
 
-@keyframes drift {
-  to { transform: rotate(360deg) }
-}
-
-@media (max-height: 360px) {
-  #curtain:has(#start:not([hidden])) {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 22px;
-  }
-
-  #curtain:has(#start:not([hidden])) :is(#beacon, #caption) {
-    position: relative;
-    inset: auto;
-    transform: none;
-  }
-
-  #curtain:has(#start:not([hidden])) #caption { width: auto }
+@keyframes dawn {
+  from { opacity: 0.26; scale: 0.52 }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #beacon svg { animation: none }
+  #beacon::before { animation: none }
   #curtain, #controls { transition: none }
 }

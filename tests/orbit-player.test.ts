@@ -68,8 +68,8 @@ async function setup({ mobile = false, reduced = false, fullscreen = false } = {
   return { root, canvas, button, tick, size, viewport, resize: () => resize(), disconnect, enter, exit };
 }
 
-it('starts automatically and keeps drawing the world throughout the flight and replay', async () => {
-  const { root, canvas, button, tick } = await setup({ mobile: true });
+it('holds the final frame until manual replay without reloading the world', async () => {
+  const { root, canvas, button, tick, resize } = await setup({ mobile: true });
   expect(create).toHaveBeenCalledWith(canvas, expect.any(AbortSignal), true);
   expect(root.querySelector('video')).toBeNull();
   expect(root.dataset.state).toBe('playing');
@@ -79,13 +79,24 @@ it('starts automatically and keeps drawing the world throughout the flight and r
   tick(10);
   tick(24.2);
   tick(17.8);
-  tick(8);
+  tick(8.2);
+  tick(121.25);
   expect(world.draw.mock.calls.map((call) => call[2])).toEqual([0, 10, 34.2, 52, 60]);
   expect(root.dataset.state).toBe('ended');
-  expect(button('start').textContent).toBe('Replay');
-  button('start').click();
+  expect(button('start').hidden).toBe(true);
+  expect(button('play').ariaLabel).toBe('Replay');
+  resize();
+  tick(1);
+  expect(world.draw.mock.lastCall?.[2]).toBe(60);
+  button('play').click();
+  tick(0);
+  expect(world.draw.mock.lastCall?.[2]).toBe(0);
+  expect(root.dataset.state).toBe('playing');
+  tick(60);
+  canvas.click();
   tick(1);
   expect(world.draw.mock.lastCall?.[2]).toBe(1);
+  expect(button('sound').ariaLabel).toBe('Unmute');
   expect(create).toHaveBeenCalledTimes(1);
 });
 
@@ -150,6 +161,15 @@ it('reacts to a touch drag without turning on audio and eases back to center', a
   expect(button('sound').ariaLabel).toBe('Unmute');
   tick(1);
   expect(world.draw.mock.lastCall?.[3]).toBeCloseTo(0);
+  tick(60);
+  const draws = world.draw.mock.calls.length;
+  pointer('pointerdown', 300);
+  pointer('pointermove', 10);
+  pointer('pointerup', 10);
+  canvas.click();
+  tick(1);
+  expect(world.draw).toHaveBeenCalledTimes(draws);
+  expect(button('play').ariaLabel).toBe('Replay');
 });
 
 it('supports fullscreen on the entire scene and honors reduced motion', async () => {
@@ -179,16 +199,22 @@ it('offers a retry for missing WebGL or a failed model load', async () => {
   expect(root.dataset.state).toBe('playing');
 });
 
-it('lowers the GPU budget after persistent slow frames without slowing the clock', async () => {
-  const { tick } = await setup();
-  const initial = world.draw.mock.calls[0]![5];
+it('reduces the actual drawing size on slow frames, then recovers without slowing the clock', async () => {
+  const { canvas, size, tick } = await setup();
+  canvas.width = size.width;
+  canvas.height = size.height;
+  for (let i = 0; i < 432; i++) tick(1 / 60);
   for (let i = 0; i < 36; i++) tick(1 / 30);
-  expect(world.draw.mock.lastCall?.[5]).toBeLessThan(initial);
-  expect(world.draw.mock.lastCall?.[2]).toBeCloseTo(1.2);
+  const reduced = world.draw.mock.lastCall![5];
+  expect(reduced).toBeLessThan(canvas.width * canvas.height);
+  expect(world.draw.mock.lastCall?.[2]).toBeCloseTo(8.4);
+  for (let i = 0; i < 144; i++) tick(1 / 60);
+  expect(world.draw.mock.lastCall?.[5]).toBeGreaterThan(reduced);
 });
 
 it('joins the score after decoding, follows audio time and resumes in sync after a call', async () => {
   const source = { start: vi.fn(), connect: vi.fn(), disconnect: vi.fn(), stop: vi.fn() };
+  const gain = { value: 1, setTargetAtTime: vi.fn() };
   const audio = {
     currentTime: 0,
     state: 'running',
@@ -196,7 +222,8 @@ it('joins the score after decoding, follows audio time and resumes in sync after
     resume: vi.fn().mockResolvedValue(undefined),
     close: vi.fn(),
     decodeAudioData: vi.fn().mockResolvedValue({ duration: 60 }),
-    createBufferSource: () => ({ ...source, context: audio }),
+    createGain: () => ({ gain, connect: vi.fn(), disconnect: vi.fn() }),
+    createBufferSource() { return Object.assign(source, { context: this }); },
   };
   vi.stubGlobal('AudioContext', class {
     constructor() { return audio; }
@@ -210,26 +237,42 @@ it('joins the score after decoding, follows audio time and resumes in sync after
   tick(0.5);
   await vi.advanceTimersByTimeAsync(0);
   expect(source.start).toHaveBeenCalledWith(0, 8.5);
+  expect(gain.value).toBe(0);
+  expect(gain.setTargetAtTime).toHaveBeenCalledWith(1, 0, 0.003);
+  expect(source).not.toMatchObject({ loop: true });
   expect(button('sound').ariaLabel).toBe('Mute');
   audio.currentTime = 3.5;
   tick(4);
   expect(world.draw.mock.lastCall?.[2]).toBe(12);
+  expect(source.start).toHaveBeenCalledOnce();
+  expect(source.stop).not.toHaveBeenCalled();
   audio.state = 'interrupted';
   audio.onstatechange();
+  expect(source.stop).toHaveBeenLastCalledWith(3.5);
   tick(2);
   expect(world.draw.mock.lastCall?.[2]).toBe(14);
   audio.state = 'running';
   audio.onstatechange();
   expect(source.start).toHaveBeenLastCalledWith(0, 14);
   press(' ');
+  expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 3.5, 0.003);
+  expect(source.stop).toHaveBeenLastCalledWith(3.524);
   tick(10);
   audio.currentTime += 10;
   press(' ');
   expect(source.start).toHaveBeenLastCalledWith(0, 14);
+  audio.currentTime += 46;
+  tick(46);
+  expect(button('play').ariaLabel).toBe('Replay');
+  const starts = source.start.mock.calls.length;
+  tick(60);
+  expect(source.start).toHaveBeenCalledTimes(starts);
+  press(' ');
+  expect(source.start).toHaveBeenLastCalledWith(0, 0);
   press('m');
   tick(1);
   expect(button('sound').ariaLabel).toBe('Unmute');
-  expect(world.draw.mock.lastCall?.[2]).toBe(15);
+  expect(world.draw.mock.lastCall?.[2]).toBe(1);
   expect(load).toHaveBeenCalledOnce();
 });
 

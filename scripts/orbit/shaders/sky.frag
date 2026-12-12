@@ -1,163 +1,123 @@
-uniform sampler2D environment;
-uniform sampler2D bands;
-
-float intersects(vec3 d, vec3 o, float radius){
-    float b=dot(o,d);
-    float h=radius*radius-dot(o,o)+b*b;
-    if(h<0.)return -2.;
-    return b-sqrt(h);
-}
-float bandsAt(float r){
-    float edge=sm(1.24,1.42,r)*sm(2.26,2.21,r);
-    edge*=1.-.97*sm(1.782,1.79,r)*sm(1.85,1.842,r);
-    edge*=1.-.64*sm(2.03,2.035,r)*sm(2.05,2.04,r);
-    edge*=1.-.81*sm(1.43,1.435,r)*sm(1.45,1.445,r);
-    float g=.12+.25*sm(1.3,1.63,r)+.22*sm(1.5,1.78,r)+.24*sm(2.25,1.72,r);
-    float a=.45*noise(vec2(r*88.,42.))+.35*noise(vec2(r*331.,42.))+.20*noise(vec2(r*832.,274.));
-    return edge*(g+.72*a-.27);
-}
-vec3 titan(vec3 c,vec3 d,float cloud){
-    vec3 C=normalize(vec3(-.258+.0024*(t-10.),.584-.0031*(t-7.),-1.));
-    float R=.294;
-    vec3 axis=normalize(vec3(-.38,.9,.21));
-    vec3 u=normalize(cross(axis,vec3(0,0,1)));
-    vec3 z=cross(u,axis);
-    vec3 solar=normalize(lightDir-C*1.104);
-    float dp=dot(C,d);
-    float radial=sqrt(max(0.,1.-dp*dp))/R;
-    float visible=sm(.038,.27,d.y)*sm(.5,.82,dp);
-    if(visible<.0001)return c;
-    float hit=intersects(d,C,R);
-    vec3 outColor=c;
-    if(hit>0.){
-        vec3 n=normalize(d*hit-C);
-        float lat=asin(clamp(dot(n,axis),-1.,1.))/PI;
-        float lon=atan(dot(n,u),dot(n,z))/(2.*PI)+.47+t*.0052;
-        vec3 detail=textureLod(bands,vec2(lon,.5-lat),.4).rgb;
-        vec3 col=pow(max(vec3(.01),detail*1.23-.183),vec3(2.36))*vec3(.68,.715,1.12);
-        float level=dot(n,solar);
-        float lit=sm(-.14,.42,level);
-        float plane=-dot(n,axis)/dot(solar,axis);
-        float shade=plane>0.?bandsAt(length(n+solar*plane)):0.;
-        float limb=pow(1.-sat(-dot(n,d)),3.4);
-        vec3 planet=(col*(max(0.,level)*2.+.12)*warm+vec3(.008,.038,.144))*lit*(1.-.74*shade);
-        planet+=vec3(.006,.017,.065)+vec3(.071,.37,.84)*limb*(.21+.87*lit);
-        planet+=vec3(1.25,.82,.43)*pow(limb,3.)*lit;
-        outColor=mix(planet+c*.065,c,.084+.133*(1.-d.y));
-    }
-    float nd=dot(axis,d);
-    if(abs(nd)>.001){
-        float xp=dot(axis,C)/nd;
-        if(xp>0. && (hit<0.||xp<hit)){
-            vec3 ring=(xp*d-C)/R;
-            float r=length(ring);
-            if(r>1.23&&r<2.28){
-                float den=bandsAt(r);
-                float day=intersects(solar,-ring,1.)>0.?.095:1.;
-                vec3 lit=mix(vec3(.29,.41,.59),vec3(1.12,.65,.24),sm(2.34,1.71,r))*day;
-                outColor=mix(outColor,lit*den*1.03+vec3(.015,.045,.09),sat(den*1.018));
-            }
-        }
-    }
-    outColor+=vec3(.14,.56,1.38)*exp(-abs(radial-1.)*54.)*sm(.09,.65,d.x+.52);
-    return mix(c,outColor,visible*(1.-cloud*.48));
-}
-vec3 stars(vec3 d,float density){
-    vec2 p=vec2(atan(d.x,-d.z),asin(d.y))*density;
-    vec3 seed=textureLod(noiseField,(floor(p)+.5)/256.,0.).rgb;
-    vec2 u=fract(p)-.2-.6*seed.xy;
-    float bright=sm(.76,.954,seed.z);
-    float r=length(u);
-    float core=exp(-sq(r/(.032+.042*bright)));
-    float rays=exp(-36.*min(abs(u.x),abs(u.y))-9.*r);
-    return mix(vec3(.38,.74,1.24),vec3(1.,.69,.382),seed.x)*
-        sm(.55,.79,seed.z)*(core*(.87+6.*bright)+bright*(.6*rays+.083*exp(-11.*r)));
-}
-
-vec3 curtains(vec3 ray,float az,float el,float haze){
-    float x=az*1.71+.019*t;
-    float mask=sm(.06,.38,el)*sm(2.33,.62,abs(az));
-    vec3 light=vec3(0.);
-    for(int i=0;i<3;i++){
-        float k=float(i);
-        float bend=sin(1.98*x-.76*k+.56)+.36*sin(5.4*x+.99*k-.09*t)+.19*sin(8.6*x+.23*t);
-        float base=.34+.113*k+.084*bend+.076*sin(3.75*x+.19*t);
-        float h=el-base;
-        float edge=sm(-.034,.018,h)*exp(-max(0.,h)*(7.2-1.4*k));
-        float u=az+.102*h*sin(az*3.-t*.09)+k;
-        float lines=noise(vec2(128.*u-1.46*t,12.*k))*.58+.42*noise(vec2(361.*u+t*1.5,42.*k));
-        float fold=fbm(vec2(12.4*u+.26*t,1.86*k+t*.17));
-        vec3 colour=mix(vec3(.013,.58,.53),vec3(.12,.036,.54),sm(.0,.24,h+.035*k));
-        light+=colour*edge*(.21+fold*fold*1.05)*mix(.17+1.26*lines,.75,haze);
-    }
-    return mask*light*(.82+.18*sin(az*6.24-t*.17));
-}
-
-vec3 heaven(vec3 d,float roughness){
-    float az=atan(d.x,-d.z);
-    float el=asin(clamp(d.y,-.99999,.99999));
-    vec2 coord=vec2(az/(2.*PI)+.5662,.5-max(0.,el)*.211);
-    vec2 wind=t*vec2(.00032,.00023)*sm(0.,.3,el);
-    vec3 sky=textureLod(environment,coord+wind,roughness).rgb;
-    sky=sky*sky*7.2;
-    float l=lum(sky);
-    float amount=sat(dot(d,lightDir));
-    float scatter=pow(amount,14.);
-    float afterglow=sm(.58,.028,el);
-    float night=sm(3.71,6.06,t);
-    float streak=sm(.35,1.26,l);
-    vec3 base=mix(vec3(.044,.093,.24),vec3(.002,.007,.04),sm(.027,.88,el));
-    base*=.61+.84*sm(.01,1.27,l);
-    base+=vec3(.034,.017,.09)*exp(-sq((el-.29)/.19));
-    float cloud=sat((l-.28)*1.42+1.08*(sky.r-sky.b));
-    base+=vec3(.39,.075,.06)*afterglow*scatter*(.15+.93*cloud);
-    base+=sky*vec3(.51,.19,.068)*pow(amount,38.)*(.95-.54*night);
-    base+=(.22-.12*night)*vec3(1.,.27,.13)*pow(amount,140.);
-    base+=sky*vec3(.037,.069,.156)*sm(.95,.14,el)*(.92-.61*night);
-    if(d.y>.05){
-        float haze=sm(0.,4.,roughness);
-        if(roughness<.25)base+=(stars(d,48.)+.47*stars(d,128.))*sm(.14,.53,el)*(.89-.67*streak);
-        base+=curtains(d,az,el,haze)*(.31+.69*night);
-    }
-    base=titan(base,d,cloud*.43);
-    base=mix(vec3(.072,.118,.216)+vec3(.18,.047,.028)*scatter,base,sm(-.029,.13,el));
-    base+=lightBlue*flash*(.031+.119*sm(.18,.85,l));
-    return min(base,vec3(65.));
-}
-
-
-uniform sampler2D discharge;
-vec3 storm(vec3 c,vec3 ray){
-    if(flash<.015||ray.z>-.2||ray.y<.025)return c;
-    vec2 sky=ray.xy/-ray.z;
-    bool earlier=t<13.;
-    float focus=earlier?.039:-.224;
-    float height=earlier?.53:.763;
-    vec2 coord=(sky-vec2(focus,.035))/height+vec2(.44,0.);
-    if(t>20.)coord=(sky-vec2(.388,.02))/.6+vec2(.54,0.);
-    vec2 sparks=textureLod(discharge,coord,1.14).rg;
-    float glow=exp(-5.13*sq(coord.x-.53)-6.*sq(coord.y-.69));
-    float falloff=sm(.0,.09,coord.y)*sm(.99,.625,coord.y);
-    float visible=earlier?.53:1.;
-    float stroke=sparks.x*sparks.x*7.35;
-    vec3 ice=vec3(.54,.78,1.);
-    return c+ice*flash*visible*(.276*glow+falloff*stroke*3.32);
-}
-
+uniform sampler2D bands,clouds,discharge;
 uniform mat4 invVP;
 in vec2 uv;
 out vec4 frag;
-void main() {
+
+float ringDepth(float r) {
+    float width=min(.08,.5*fwidth(r));
+    float grain=.49+.48*(noise(vec2(88.*r,42.))-.5)*sm(.035,.004,width)
+        +.37*(noise(vec2(331.*r,42.))-.5)*sm(.009,.001,width)
+        +.21*(noise(vec2(718.*r,12.))-.5)*sm(.003,.0006,width);
+    float a=sm(1.17,1.47,r)*sm(1.856,1.841,r)*(.36+.46*sm(1.52,1.79,r));
+    a*=1.-.75*sm(1.43-width,1.436+width,r)*sm(1.461+width,1.45-width,r);
+    a+=.58*sm(1.907-width,1.917+width,r)*sm(2.284+width,2.247-width,r);
+    a*=1.-.91*sm(2.076-width,2.084+width,r)*sm(2.103+width,2.099-width,r);
+    return a*(.34+1.22*grain)+.14*exp(-sq((r-2.36)*99.));
+}
+
+vec3 giant(vec3 sky,vec3 d,float clear){
+    vec3 center=normalize(vec3(-.254+.0011*(t-10.),.579-.0014*(t-7.),-1.));
+    float b=dot(center,d);
+    float radius=.282;
+    float disc=length(center-d*b)/radius;
+    float aa=fwidth(disc);
+    if(b<.64 || clear<=0.)return sky;
+    vec3 axis=normalize(vec3(-.374,.895,.172));
+    vec3 sun=normalize(lightDir-center*.54);
+    float hit=b-radius*sqrt(max(0.,1.-disc*disc));
+    vec3 c=sky;
+    if(disc<1.+aa){
+        vec3 n=normalize(d*hit-center);
+        vec3 u=normalize(cross(axis,vec3(0,0,1)));
+        float lat=asin(clamp(dot(n,axis),-1.,1.))/PI;
+        float lon=atan(dot(n,u),dot(n,cross(u,axis)))/(2.*PI)+.214+t*.0019;
+        vec2 p=vec2(lon,.5-lat);
+        float flow=noise(p*vec2(124.,826.))-.5;
+        vec3 detail=textureLod(bands,p+vec2(.00034*flow,.00021*flow),.08+1.41*sm(.86,1.,disc)).rgb;
+        vec3 albedo=pow(max(vec3(.01),detail*1.34-.255),vec3(2.21));
+        float level=dot(n,sun);
+        float plane=-dot(n,axis)/dot(sun,axis);
+        float shadow=plane>0.?ringDepth(length(n+sun*plane)):0.;
+        float limb=pow(1.-sat(-dot(n,d)),3.26);
+        vec3 gas=(albedo+.019*flow)*vec3(1.48,.954,.634)*(.078+sat(level+.04)*1.29)*(1.-.76*shadow);
+        gas+=vec3(.006,.016,.031)+vec3(.057,.177,.28)*limb*sm(-.91,.41,level);
+        gas+=vec3(.81,.58,.36)*limb*sm(.016,.64,level);
+        c=mix(c,gas,sm(1.+aa,1.-aa,disc));
+    }
+    float plane=dot(axis,d);
+    float z=dot(axis,center)/plane;
+    if(z>0. && (z<hit || disc>1.)){
+        vec3 p=(d*z-center)/radius;
+        float r=length(p);
+        if(r>1.16 && r<2.415){
+            float depth=ringDepth(r);
+            float shade=sm(.945,1.02,length(p+sun*max(0.,-dot(p,sun))));
+            vec3 ice=mix(vec3(.61,.72,.84),vec3(1.13,.813,.522),sm(2.32,1.65,r));
+            c=mix(c,ice*(.025+shade*(.17+.67*depth)),sat(depth*1.13));
+        }
+    }
+    return mix(sky,c,clear);
+}
+
+vec3 storm(vec3 c,vec3 ray){
+    if(flash<.005 || ray.z>-.2 || ray.y<.01)return c;
+    vec2 sky=ray.xy/-ray.z;
+    vec2 coord=t<13.?(sky-vec2(.039,.035))/.53+vec2(.44,0.):(sky-vec2(-.224,.035))/.763+vec2(.44,0.);
+    if(t>20.)coord=(sky-vec2(.388,.02))/.6+vec2(.54,0.);
+    float bolt=textureLod(discharge,coord,.56).r;
+    float glow=exp(-5.13*sq(coord.x-.53)-6.*sq(coord.y-.69));
+    float mask=sm(.0,.09,coord.y)*sm(.94,.51,coord.y)*sm(.5,.31,abs(coord.x-.5));
+    vec3 ice=vec3(.58,.75,1.);
+    return c+ice*flash*(.49*glow+mask*bolt*bolt*14.);
+}
+
+void main(){
     vec3 d=normalize((invVP*vec4(uv*2.-1.,1.,1.)).xyz);
-    if(t>24.5||(t>23.35&&d.y<0.)) {
+    if(t>24.5 || (t>23.35 && d.y<0.)) {
         frag=vec4(seaFog(vec3(0.),d,200.),1.);
         return;
     }
-    vec3 col=heaven(d,0.);
-    vec2 cloud=d.xz/(d.y+.38)*2.7;
-    float wisps=fbm(cloud+t*.07)*.64+.36*fbm(cloud*2.92-t*.08);
-    float stormLight=sm(.48,.91,wisps)*sm(.04,.29,d.y);
-    float sun=pow(sat(dot(d,lightDir)),22.);
-    col=mix(col,vec3(.08,.114,.245)+warm*(.161+sun*.71)+flash*lightBlue,stormLight*.39);
-    frag=vec4(storm(col,d),1.);
+    float h=max(d.y,0.);
+    float az=atan(d.x,-d.z);
+    float mu=sat(dot(d,lightDir));
+    float stormFront=sm(4.,8.,t)*sm(21.,13.,t);
+    float horizon=exp(-h*6.7);
+    vec3 photo=skyLight(d,mirrorPass!=0?1.:0.);
+    vec3 zenith=mix(vec3(.048,.109,.167),vec3(.003,.012,.038),sm(.083,.65,h));
+    vec3 air=zenith+vec3(.185,.159,.135)*horizon;
+    float cloud=sm(.115,.42,lum(photo)/(1.+2.1*pow(mu,13.)));
+    float dusk=sm(.08,.61,h);
+    float sunGlow=pow(mu,28.);
+    vec3 sunset=vec3(1.,.403,.128)*(.16*pow(mu,8.)+.81*sunGlow);
+    air+=sunset*(.41+.54*horizon);
+    vec3 c=air*(1.-.39*dusk)+photo*mix(vec3(.32,.36,.39),vec3(.112,.139,.193),dusk);
+    c*=1.-stormFront*.34;
+
+    vec2 layer=d.xz/(.125+h)*.082+vec2(.343,.442)+t*vec2(.0013,-.00039);
+    float vapor=textureLod(clouds,layer,1.5).r;
+    float illuminated=textureLod(clouds,layer+lightDir.xz*.006,2.6).r;
+    float billow=.69*vapor+.31*fbm(layer*181.);
+    float opacity=sm(.27,.82,billow)*sm(.02,.193,h)*(.47+.36*stormFront);
+    float trans=sm(.049,.57,h)*(1.-.7*cloud);
+    vec3 space=vec3(.006,.021,.051);
+    if(h>.075 && mirrorPass==0){
+        vec2 cell=vec2(az,asin(min(.9999,h)))*73.;
+        vec2 seed=textureLod(noiseField,(floor(cell)+.5)/256.,0.).rg;
+        float r=length(fract(cell)-.12-.76*seed);
+        space+=vec3(.79,.92,1.)*sm(.94,1.,seed.y)*exp(-sq(r*18.))*.48;
+        float a=az+.019*t;
+        float beam=h-.42+.093*sin(4.7*a)+.049*sin(9.8*a+.17*t);
+        float curtain=sm(-.061,.029,beam)*exp(-max(beam,0.)*7.);
+        float ray=noise(vec2(149.*a-1.78*t,h*3.));
+        space+=vec3(.009,.139,.103)*curtain*(.18+.62*ray)*sm(3.,6.,t);
+    }
+    c=mix(c,giant(space,d,1.-.17*cloud),trans*.89);
+    vec3 silver=warm*sunGlow*(.17+.91*sm(.89,.21,illuminated));
+    vec3 cloudColor=mix(vec3(.027,.058,.092),vec3(.122,.17,.23),1.-illuminated);
+    c=mix(c,cloudColor+silver,opacity);
+    float disk=length(d-lightDir);
+    c+=vec3(1.,.632,.302)*(.53*exp(-disk*10.)+3.9*exp(-disk*46.)+23.*sm(.014,.01,disk));
+    c+=lightBlue*flash*(.065+.123*cloud+.12*opacity);
+    c=mix(horizonLight(mu),c,sm(0.,.054,h));
+    frag=vec4(storm(c,d),1.);
 }

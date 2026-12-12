@@ -30,7 +30,10 @@ try {
       rolldownOptions: {
         input: ['src/index.css', 'scripts/orbit/orbit.css', 'scripts/orbit/main.ts'],
         output: {
-          codeSplitting: { groups: [{ name: 'three-core', test: /three\.core\.js$/ }] },
+          codeSplitting: { groups: [
+            { name: 'three-core', test: /three\.core\.js$/ },
+            { name: 'three-webgl', test: /three\.module\.js$/ },
+          ] },
           comments: { legal: true },
           banner: `/*!\n${threeLicense.replace('three.js authors', `three.js authors\n${meshoptCopyright}`)}*/`,
         },
