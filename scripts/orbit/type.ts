@@ -175,15 +175,34 @@ export function typeset(rows: RowGlyph[][], w: number, h: number): Page | undefi
       }
     }
   }
+  const layers = [mesh(head.map((g) => toLetter(g, 420)), 0.62)];
+  const i = letters[role.findIndex((g) => g.value === 'i')];
+  const dots: Letter[] = [];
+  if (i && i.shape.rings.length === 2) {
+    const rings = i.shape.rings.map((ring) => {
+      const ys = ring.map((p) => p[1]);
+      return { ring, top: Math.max(...ys), bottom: Math.min(...ys) };
+    }).sort((a, b) => b.top - a.top);
+    const upper = rings[0]!;
+    const stem = rings[1]!;
+    if (upper.bottom > stem.top) {
+      const xs = upper.ring.map((p) => p[0]);
+      layout.dot = [
+        i.x + (Math.min(...xs) + Math.max(...xs)) * i.em / 2 - b.x,
+        i.y + (upper.top + upper.bottom) * i.em / 2 - roleY,
+      ];
+      dots.push({ ...i, shape: { rings: [upper.ring] } });
+      i.shape = { rings: [stem.ring] };
+    }
+  }
+  layers.push(mesh(letters, 0.32));
+  if (dots.length) layers.push(mesh(dots, 0.32));
   const copy = glyphs.filter((g) => !head.includes(g) && !role.includes(g));
   return {
     layout,
     atName,
     copy: paper(copy, w, h),
     flecks: new Float32Array(flecks),
-    layers: [
-      mesh(head.map((g) => toLetter(g, 420)), 0.62),
-      mesh(letters, 0.32),
-    ],
+    layers,
   };
 }

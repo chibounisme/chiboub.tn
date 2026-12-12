@@ -1,3 +1,5 @@
+import { grade } from './grade.ts';
+
 export const screen = `
 attribute vec2 position;
 varying vec2 uv;
@@ -6,7 +8,7 @@ void main() {
   gl_Position = vec4(position,0.,1.);
 }`;
 
-const common = `
+export const common = `
 precision highp float;
 uniform vec3 eye;
 uniform vec3 right;
@@ -241,6 +243,7 @@ export const finish = common + `
 uniform sampler2D source;
 uniform vec2 pixel;
 varying vec2 uv;
+  ` + grade + `
 void main(){
   vec4 sample0=texture2D(source,uv);
   float coc=abs(sample0.a-.5)*2.;
@@ -272,6 +275,7 @@ void main(){
   float line=.49*exp(-abs(d.y)*749.-abs(d.x)*7.);
   float axial=.23*exp(-abs(d.x)*670.-abs(d.y)*32.);
   c+=glow*smoothstep(.12,.4,p.w)*(honey*(halo+line+axial)+vec3(1.,.93,.82)*exp(-f*442.));
+  c=processFilm(c,q);
   c*=1.-mood*.32*smoothstep(.3,1.1,length(q));
   c+=.015*mood*(hash(gl_FragCoord.xy+floor(time*24.))-.5);
   gl_FragColor=vec4(c,1.);

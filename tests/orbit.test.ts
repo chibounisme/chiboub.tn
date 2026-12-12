@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { camera, duration, type Vec } from '../scripts/orbit/camera';
+import { renderPage } from '../src/render';
+import { camera, duration, finale, prologue, type Vec } from '../scripts/orbit/camera';
+import { choreograph } from '../scripts/orbit/choreography';
+import { story } from '../scripts/orbit/story';
+import { sculpture } from '../scripts/orbit/models';
+import { dolly } from '../scripts/orbit/blocking';
 import { mesh, stride } from '../scripts/orbit/mesh';
 import { trace } from '../scripts/orbit/outlines';
 import type { Layout } from '../scripts/orbit/type';
@@ -33,6 +38,57 @@ it('retains the counter and separate dot when tracing and extruding a printed gl
     if (edges.every((d) => d > 0) || edges.every((d) => d < 0)) throw new Error('A triangle covers the opening');
   }
   expect(back).toBeCloseTo(-0.62);
+});
+
+function chapters() {
+  const { html } = renderPage('/cv/', { css: '/assets/site.css' });
+  const article = new DOMParser().parseFromString(html, 'text/html').querySelector('article')!;
+  return { article, film: story(article) };
+}
+
+it('keeps every CV section on the printed pages and reaches the last bar on time', () => {
+  const { article, film } = chapters();
+  expect(film.map((scene) => scene.start)).toEqual([prologue, 32, 48, 60, 76, 88, 104, 120]);
+  const print = film.map((chapter) => chapter.text).join(' ');
+  for (const node of article.querySelectorAll('h1,h2,h3,h4,header p,span,li,dt,dd,article > p')) {
+    const line = node.textContent.trim().replace(/\s+/g, '');
+    expect(print.replace(/\s+/g, '')).toContain(line);
+  }
+  let clock = prologue;
+  for (const chapter of film) {
+    expect(chapter.start).toBe(clock);
+    for (const shot of chapter.shots) {
+      expect([shot.hero, shot.heading, ...shot.lines].every(Boolean)).toBe(true);
+      clock += 4;
+    }
+  }
+  expect(clock).toBe(finale);
+  expect(duration - clock).toBe(12);
+});
+
+it('keeps both titles on the same camera rail throughout each handoff', () => {
+  for (const [index, chapter] of chapters().film.entries()) {
+    const { rig, groups } = sculpture(index);
+    expect(groups.length).toBeGreaterThan(0);
+    for (const { vertices } of groups) {
+      expect(vertices.length % 30).toBe(0);
+      expect(vertices.every(Number.isFinite)).toBe(true);
+    }
+    const move = dolly();
+    for (let beat = 1; beat < chapter.shots.length; beat++) {
+      for (const aspect of [390 / 844, 1, 16 / 9]) {
+        for (const offset of [-0.5, 0, 0.5]) {
+          const a = choreograph(index, beat - 1, 4 + offset, aspect);
+          const b = choreograph(index, beat, offset, aspect);
+          expect([a.eye, a.forward, a.lens, a.focus, a.motion]).toEqual([b.eye, b.forward, b.lens, b.focus, b.motion]);
+          expect(a.model.every(Number.isFinite) && b.model.every(Number.isFinite)).toBe(true);
+          const pose = move(rig, index, beat * 4 + offset, aspect);
+          expect(pose?.view.elements.every(Number.isFinite)).toBe(true);
+          expect(pose?.shade.elements.every(Number.isFinite)).toBe(true);
+        }
+      }
+    }
+  }
 });
 
 const layout: Layout = {
@@ -69,7 +125,7 @@ describe.each([16 / 9, 4 / 3, 390 / 844, 320 / 800])('camera at aspect ratio %f'
         if (t <= 13) passage = Math.max(passage, Math.hypot(eye[0], eye[1]));
         else returnPath = Math.min(returnPath, -eye[1] - 0.5);
       }
-      if (t < 13.5 || t > 19.4) continue;
+      if (t < 13.5 || (t > prologue && t < finale) || t > finale + 5.1) continue;
       const [x, y, z, scale] = layers[1]!;
       for (const edge of [-0.5, 0.5]) {
         const p = [

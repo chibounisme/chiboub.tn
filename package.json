@@ -41,6 +41,7 @@
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
+    "@types/three": "0.187.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^5.0.0",
     "chrome-launcher": "^1.2.1",
@@ -71,5 +72,8 @@
   },
   "lint-staged": {
     "*.{ts,tsx,css,json,jsonc,md,mdx,yaml,yml,html,svg}": "eslint --fix --max-warnings 0 --no-warn-ignored"
+  },
+  "dependencies": {
+    "three": "0.187.0"
   }
 }

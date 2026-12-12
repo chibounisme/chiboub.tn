@@ -1,6 +1,8 @@
 import type { Layout } from './type.ts';
 
-export const duration = 24;
+export const duration = 144;
+export const prologue = 16;
+export const finale = 132;
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 export const clamp = (x: number, low = 0, high = 1) => Math.max(low, Math.min(high, x));
 export function ease(a: number, b: number, t: number) {
@@ -37,7 +39,8 @@ function interpolate(keys: number[][], time: number) {
 }
 
 export function camera(layout: Layout, aspect: number, seconds: number) {
-  const t = clamp(seconds, 0, duration);
+  // Stretch the return while preserving the original path through the letters.
+  const t = seconds <= finale ? clamp(seconds, 0, prologue) : mix(prologue, 24, clamp((seconds - finale) / (duration - finale)));
   const { headX, headWidth, roleX, roleY, roleWidth } = layout;
   const portrait = clamp((1.28 - aspect) * 1.14);
   const lens = mix(1.1, 0.68, portrait);
@@ -66,7 +69,7 @@ export function camera(layout: Layout, aspect: number, seconds: number) {
     [18.35, roleX * 0.36 + 1.22, -0.94, -1.51, -0.31, 0.14, 0.048, 2.7],
     [19.74, roleX * 0.86, vertical - 0.3, 1.23 + 0.79 * portrait, -0.128 + 0.06 * portrait, 0.087, 0.008, 3.53],
     [21.1, (roleX + headX) * 0.5, -1.13, face * 0.83, 0, 0, -0.013, face * 0.84],
-    [duration - 0.45, layout.x, layout.y, far, 0, 0, 0, far],
+    [23.55, layout.x, layout.y, far, 0, 0, 0, far],
   ];
   for (const k of keys) {
     k[3] = Math.asinh(k[3]!);
@@ -133,7 +136,13 @@ export function camera(layout: Layout, aspect: number, seconds: number) {
     trail[i * 3 + 2] = point(3);
   }
   const fire = trail.subarray(0, 3);
-  const glow = ease(3.62, 6.43, t) * (1 - ease(14.9, 16.72, t));
+  const landing = ease(134.86, 135.52, seconds) * (1 - ease(135.52, 136.43, seconds));
+  const glow = ease(3.62, 6.43, t) * (1 - ease(14.83, 15.43, seconds)) + 0.73 * landing;
+  if (landing > 0) {
+    fire[0] = targetX + dotX;
+    fire[1] = targetY + dotY;
+    fire[2] = layers[1]![2] + 0.014;
+  }
   return { page: [layout.x, layout.y, layout.height, -5.6 * depth - 0.41 * mood], eye, forward, right, up, lens, aspect, t, mood, focus: Math.exp(value(7)), layers, fire, glow, trail };
 }
 

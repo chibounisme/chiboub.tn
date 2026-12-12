@@ -55,7 +55,7 @@ function normal(a: Point, b: Point): Point {
   return [dy / d, -dx / d];
 }
 
-export function mesh(letters: Letter[], depth: number) {
+export function mesh(letters: Letter[], depth: number, closed = false) {
   const data: number[] = [];
   for (const { shape, x, y, em, ink } of letters) {
     const vertex = (u: number, v: number, z: number, nx: number, ny: number, nz: number) => {
@@ -102,6 +102,7 @@ export function mesh(letters: Letter[], depth: number) {
         strip(2 * q, 0, true, true);
       }
     }
+    if (closed) face(inset, (u, v) => vertex(u, v, -depth, 0, 0, -1));
     face(inset, (u, v) => vertex(u, v, 0, 0, 0, 1));
   }
   return new Float32Array(data);
