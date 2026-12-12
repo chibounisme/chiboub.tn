@@ -1,208 +1,144 @@
-import { outlineReader } from './outlines.ts';
-import { mesh, type Letter } from './mesh.ts';
+import * as THREE from 'three';
 
-export interface RowGlyph {
-  value: string;
-  family: string;
-  style: string;
-  em: number;
-  x: number;
-  baseline: number;
-  width: number;
-  ink: number;
-  priority: number;
-  underline?: boolean;
-  subtitle?: boolean;
-}
+type Point = THREE.Vector2;
+type Vertex = { xy: Point; neighbors: Vertex[]; seen?: boolean };
+type Bitmap = Pick<ImageData, 'width' | 'height' | 'data'>;
 
-export interface Layout {
-  x: number;
-  y: number;
-  height: number;
-  headX: number;
-  headWidth: number;
-  roleX: number;
-  roleY: number;
-  roleWidth: number;
-  radius: number;
-  spark: [number, number];
-  dot: [number, number];
-}
-
-export interface Page {
-  layout: Layout;
-  layers: Float32Array[];
-  copy: ImageData;
-  flecks: Float32Array;
-  atName: boolean;
-}
-
-export function measure(page: HTMLElement, view: DOMRect) {
-  const { height, left, top } = view;
-  const rows = new Map<number, RowGlyph[]>();
-  const pen = document.createElement('canvas').getContext('2d')!;
-  const rect = document.createRange();
-  const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
-  let node;
-  while ((node = walker.nextNode())) {
-    const el = node.parentElement!;
-    const text = node.nodeValue;
-    if (!text?.trim() || el.closest('button, a[href^="#"]')) continue;
-    const bounds = el.getBoundingClientRect();
-    const subtitle = el.matches('article header h1 + p');
-    if (!subtitle && (bounds.bottom < -80 || bounds.top > height + 80)) continue;
-    const css = getComputedStyle(el);
-    const em = parseFloat(css.fontSize);
-    const family = css.fontFamily;
-    const style = css.fontStyle + ' ' + css.fontWeight;
-    pen.font = style + ' ' + em + 'px ' + family;
-    const m = pen.measureText('Hg');
-    const offset = ((m.fontBoundingBoxAscent || em * 0.9) - (m.fontBoundingBoxDescent || em * 0.22)) / 2;
-    const ink = Number(css.color.match(/\d+/)?.[0] ?? 236) / 255;
-    let priority = el.matches('h2,h3,h4,dt') ? 4 : 0;
-    if (el.matches('h1')) priority = 12;
-    let i = 0;
-    let first: RowGlyph | undefined;
-    for (const value of text) {
-      const from = i;
-      i += value.length;
-      if (!value.trim()) continue;
-      rect.setStart(node, from);
-      rect.setEnd(node, i);
-      const b = rect.getBoundingClientRect();
-      if (!b.width || (!subtitle && (b.bottom < -80 || b.top > height + 80))) continue;
-      const baseline = b.top + b.height / 2 + offset - top;
-      const key = Math.round(baseline);
-      if (!rows.has(key)) rows.set(key, []);
-      const g = { value, subtitle, style, family, x: b.left - left, baseline, width: b.width, em, ink, priority, underline: css.textDecorationLine === 'underline' };
-      rows.get(key)!.push(g);
-      first ??= g;
-    }
-    if (first && el.matches('li, a[target="_blank"]')) {
-      const bullet = el.matches('li');
-      rows.get(Math.round(first.baseline))!.push({
-        ...first, value: bullet ? '•' : '↗', em: em * 0.84,
-        x: bullet ? first.x - 0.97 * em : bounds.right - left - em * 0.76, width: em * 0.72,
-      });
+function simplify(points: Point[], first: number, last: number, out: Point[]) {
+  const a = points[first]!;
+  const b = points[last]!;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let error = 0.29 * Math.hypot(dx, dy);
+  let far = first;
+  for (let i = first + 1; i < last; i++) {
+    const d = Math.abs(dx * (points[i]!.y - a.y) - dy * (points[i]!.x - a.x));
+    if (d > error) {
+      error = d;
+      far = i;
     }
   }
-  return [...rows.values()].sort((a, b) => a[0]!.baseline - b[0]!.baseline);
+  if (far === first) out.push(a);
+  else {
+    simplify(points, first, far, out);
+    simplify(points, far, last, out);
+  }
 }
 
-function paper(copy: RowGlyph[], width: number, height: number) {
-  const c = document.createElement('canvas');
-  const ratio = Math.min(2.5, 4096 / Math.max(width, height), Math.sqrt(3200000 / (width * height)));
-  c.width = Math.round(width * ratio);
-  c.height = Math.round(height * ratio);
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.scale(c.width / width, c.height / height);
-  for (const g of copy) {
-    ctx.font = g.style + ' ' + g.em + 'px ' + g.family;
-    ctx.fillStyle = g.ink > 0.76 ? '#ecece2' : '#a5aea1';
-    ctx.fillText(g.value, g.x, g.baseline);
-    if (g.underline) ctx.fillRect(g.x, g.baseline + 5, g.width + 0.3, 1);
+// Trace the 50% coverage contour of the actual browser font, including
+// counters. An edge shared by two raster cells gets one vertex.
+function outline({ width, height, data }: Bitmap) {
+  const graph = new Map<number, Vertex>();
+  function vertex(id: number, x: number, y: number) {
+    if (!graph.has(id)) graph.set(id, { xy: new THREE.Vector2(x, -y), neighbors: [] });
+    return graph.get(id)!;
   }
-  return ctx.getImageData(0, 0, c.width, c.height);
-}
-
-export function typeset(rows: RowGlyph[][], w: number, h: number): Page | undefined {
-  const read = outlineReader();
-  const rank = (g: RowGlyph) => g.priority + (g.value.toLowerCase() === 'o' ? 2 : 0) - Math.abs(g.baseline / h - 0.38) * 5;
-  const glyphs = rows.flat();
-  const options = glyphs.filter((g) => !g.subtitle && g.baseline > 0 && g.baseline < h && /[oOabdepgq06DPA]/.test(g.value));
-  // Prefer the last o in the title. On a scrolled page, take a visible heading.
-  const chosen = options.reverse().sort((a, b) => rank(b) - rank(a)).find((g) =>
-    (read(g.value, g.style, g.family, 420).hole?.radius ?? 0) > 0.064);
-  if (!chosen) return;
-  const hole = read(chosen.value, chosen.style, chosen.family, 420).hole!;
-  const row = rows.findIndex((r) => r.includes(chosen));
-  const s = chosen.em;
-  const atName = chosen.priority === 12;
-  const head = rows[row]!.filter((g) => g.priority === chosen.priority && g.value !== '•');
-  if (!chosen.priority) {
-    const gap = (i: number) => head[i]!.x - head[i - 1]!.x - head[i - 1]!.width > 0.15 * s;
-    let from = head.indexOf(chosen);
-    let to = from + 1;
-    while (from > 0 && !gap(from)) from--;
-    while (to < head.length && !gap(to)) to++;
-    head.splice(to);
-    head.splice(0, from);
-  }
-  const subtitle = glyphs.filter((g) => g.subtitle);
-  if (!subtitle.length) return;
-  const ox = chosen.x + s * hole.x;
-  const oy = chosen.baseline - s * hole.y;
-  const bounds = (line: RowGlyph[]) => {
-    const x1 = Math.min(...line.map((g) => g.x));
-    const x2 = Math.max(...line.map((g) => g.x + g.width));
-    return { x: ((x1 + x2) / 2 - ox) / s, width: (x2 - x1) / s };
-  };
-  const a = bounds(head);
-  const role = atName
-    ? subtitle
-    : subtitle.map((g) => {
-        const ratio = s * 0.49 / g.em;
-        return { ...g, em: g.em * ratio, x: ox - 1.28 * s + (g.x - subtitle[0]!.x) * ratio, baseline: oy + 1.42 * s, width: g.width * ratio };
-      });
-  const b = bounds(role);
-  const roleY = (oy - role[0]!.baseline + 0.32 * role[0]!.em) / s;
-  function dot(line: RowGlyph[], x: number, y: number): [number, number] {
-    const i = line.find((g) => g.value === 'i') ?? line[Math.floor(line.length / 2)]!;
-    return [(i.x + i.width / 2 - ox) / s - x, (oy - i.baseline + 0.66 * i.em) / s - y];
-  }
-  const layout = {
-    x: (w / 2 - ox) / s, y: (oy - h / 2) / s, height: h / s,
-    headX: a.x, headWidth: a.width, roleX: b.x, roleWidth: b.width,
-    roleY, radius: hole.radius, spark: dot(head, 0, 0), dot: dot(role, b.x, roleY),
-  };
-  const toLetter = (g: RowGlyph, quality: number): Letter => ({
-    x: (g.x - ox) / s, y: (oy - g.baseline) / s, em: g.em / s, ink: g.ink,
-    shape: read(g.value, g.style, g.family, quality),
-  });
-  const letters = role.map((g) => toLetter(g, 330));
-  const flecks: number[] = [];
-  for (const letter of letters) {
-    for (const ring of letter.shape.rings) {
-      let from = ring.at(-1)!;
-      for (const to of ring) {
-        const dx = to[0] - from[0];
-        const dy = to[1] - from[1];
-        const n = Math.ceil(Math.hypot(dx, dy) * 245);
-        for (let i = 0; i < n; i++) {
-          flecks.push(letter.x + (from[0] + dx * i / n) * letter.em, letter.y + (from[1] + dy * i / n) * letter.em);
-        }
-        from = to;
+  for (let y = 0; y < height - 1; y++) {
+    for (let x = 0; x < width - 1; x++) {
+      const i = x + y * width;
+      const a = data[4 * i + 3]!;
+      const b = data[4 * (i + 1) + 3]!;
+      const c = data[4 * (i + width + 1) + 3]!;
+      const d = data[4 * (i + width) + 3]!;
+      if (Math.min(a, b, c, d) >= 128 || Math.max(a, b, c, d) < 128) continue;
+      const edges = [];
+      if ((a < 128) !== (b < 128)) edges.push(vertex(2 * i, x + (127.5 - a) / (b - a), y));
+      if ((b < 128) !== (c < 128)) edges.push(vertex(2 * (i + 1) + 1, x + 1, y + (127.5 - b) / (c - b)));
+      if ((c < 128) !== (d < 128)) edges.push(vertex(2 * (i + width), x + (127.5 - d) / (c - d), y + 1));
+      if ((d < 128) !== (a < 128)) edges.push(vertex(2 * i + 1, x, y + (127.5 - a) / (d - a)));
+      for (let j = 0; j < edges.length; j += 2) {
+        const left = edges[j]!;
+        const right = edges[j + 1]!;
+        left.neighbors.push(right);
+        right.neighbors.push(left);
       }
     }
   }
-  const layers = [mesh(head.map((g) => toLetter(g, 420)), 0.62)];
-  const i = letters[role.findIndex((g) => g.value === 'i')];
-  const dots: Letter[] = [];
-  if (i && i.shape.rings.length === 2) {
-    const rings = i.shape.rings.map((ring) => {
-      const ys = ring.map((p) => p[1]);
-      return { ring, top: Math.max(...ys), bottom: Math.min(...ys) };
-    }).sort((a, b) => b.top - a.top);
-    const upper = rings[0]!;
-    const stem = rings[1]!;
-    if (upper.bottom > stem.top) {
-      const xs = upper.ring.map((p) => p[0]);
-      layout.dot = [
-        i.x + (Math.min(...xs) + Math.max(...xs)) * i.em / 2 - b.x,
-        i.y + (upper.top + upper.bottom) * i.em / 2 - roleY,
-      ];
-      dots.push({ ...i, shape: { rings: [upper.ring] } });
-      i.shape = { rings: [stem.ring] };
+  const rings = [];
+  for (const v of graph.values()) {
+    if (v.seen) continue;
+    const ring = [];
+    let current: Vertex | undefined = v;
+    while (current && !current.seen) {
+      ring.push(current.xy);
+      current.seen = true;
+      current = current.neighbors.find((other) => !other.seen);
+    }
+    if (ring.length < 10) continue;
+    const mid = Math.floor(ring.length / 2);
+    const simple: Point[] = [];
+    ring.push(ring[0]!);
+    simplify(ring, 0, mid, simple);
+    simplify(ring, mid, ring.length - 1, simple);
+    if (simple.length >= 3) rings.push(simple);
+  }
+  if (!rings.length) throw new Error('No letter outline');
+  const area = (r: Point[]) => Math.abs(THREE.ShapeUtils.area(r));
+  rings.sort((a, b) => area(b) - area(a));
+  return rings;
+}
+
+function distanceAlong(ring: Point[], x: number, y: number) {
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const cross = x * dy - y * dx;
+    if (Math.abs(cross) < 1e-7) continue;
+    const d = (a.x * dy - a.y * dx) / cross;
+    const s = (a.x * y - a.y * x) / cross;
+    if (d > 0 && s >= -1e-6 && s <= 1.000001) return d;
+  }
+  throw new Error('The letter counter is not centered');
+}
+
+function roundStroke(rings: Point[][]) {
+  const slices = 160;
+  const tube = 28;
+  const positions = [];
+  const faces = [];
+  for (let i = 0; i < slices; i++) {
+    const angle = Math.PI * 2 * i / slices;
+    const x = Math.cos(angle);
+    const y = Math.sin(angle);
+    const outer = distanceAlong(rings[0]!, x, y);
+    const inner = distanceAlong(rings[1]!, x, y);
+    for (let j = 0; j < tube; j++) {
+      const phi = Math.PI * 2 * j / tube;
+      const r = 0.5 * (outer + inner + (outer - inner) * Math.cos(phi));
+      positions.push(x * r, y * r, 0.116 * (Math.sin(phi) - 1));
+      const a = i * tube;
+      const b = (i + 1) % slices * tube;
+      const k = (j + 1) % tube;
+      faces.push(a + j, b + j, b + k, a + j, b + k, a + k);
     }
   }
-  layers.push(mesh(letters, 0.32));
-  if (dots.length) layers.push(mesh(dots, 0.32));
-  const copy = glyphs.filter((g) => !head.includes(g) && !role.includes(g));
-  return {
-    layout,
-    atName,
-    copy: paper(copy, w, h),
-    flecks: new Float32Array(flecks),
-    layers,
-  };
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(faces);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+export function solid(bitmap: Bitmap, aspect: number) {
+  const rings = outline(bitmap);
+  const bounds = new THREE.Box2().setFromPoints(rings[0]!);
+  const size = bounds.getSize(new THREE.Vector2());
+  const center = bounds.getCenter(new THREE.Vector2());
+  for (const ring of rings) {
+    for (const point of ring) {
+      point.sub(center);
+      point.x *= aspect / size.x;
+      point.y /= size.y;
+    }
+  }
+  if (rings.length === 2) return roundStroke(rings);
+  const shape = new THREE.Shape(rings[0]);
+  shape.holes = rings.slice(1).map((r) => new THREE.Path(r));
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.18, bevelSegments: 5, bevelThickness: 0.022, bevelSize: 0.012,
+  });
+  geometry.translate(0, 0, -0.202);
+  return geometry;
 }

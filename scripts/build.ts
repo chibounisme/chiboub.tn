@@ -25,7 +25,14 @@ try {
     build: {
       outDir: output,
       manifest: true,
-      rolldownOptions: { input: ['src/index.css', 'scripts/orbit/main.ts'] },
+      rolldownOptions: {
+        input: ['src/index.css', 'scripts/orbit/main.ts'],
+        output: {
+          codeSplitting: { groups: [{ name: 'three-core', test: /three\.core\.js$/ }] },
+          comments: { legal: true },
+          banner: `/*!\n${await readFile('node_modules/three/LICENSE', 'utf8')}*/`,
+        },
+      },
     },
   });
   // SSR templates can import assets too; the stylesheet build does not discover them.
@@ -45,6 +52,17 @@ try {
   const orbit = manifest['scripts/orbit/main.ts'];
   const orbitCss = orbit?.css?.[0];
   if (!orbit?.file || !orbitCss) throw new Error('Missing animation assets.');
+  const modules = new Set([orbit]);
+  for (const part of modules) {
+    for (const key of [...part.imports ?? [], ...part.dynamicImports ?? []]) {
+      const dependency = manifest[key];
+      if (!dependency) throw new Error(`Missing animation module: ${key}`);
+      modules.add(dependency);
+    }
+  }
+  const orbitAssets = [...modules].flatMap(({ file, assets = [] }) =>
+    file === orbit.file ? assets : [file, ...assets],
+  );
   const paths = renderer.pagePaths();
   for (const path of [...paths, '/orbit/', '/about/', '/404.html']) {
     // Decode only the generated filename; the URL remains encoded in links and metadata.
@@ -77,7 +95,7 @@ try {
   await writeFile(join(output, '.nojekyll'), '');
   await rm(join(output, '.vite'), { recursive: true, force: true });
   await checkImageBudget(output);
-  await checkOutput(output, orbit);
+  await checkOutput(output, { file: orbit.file, assets: orbitAssets });
   // Publish only validated output. Failed builds preserve the last successful site.
   await rm(resolve(root, 'dist'), { recursive: true, force: true });
   await rename(output, resolve(root, 'dist'));

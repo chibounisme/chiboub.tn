@@ -142,8 +142,15 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
     expect(orbit.scripts).toHaveLength(1);
     const script = orbit.scripts[0]!;
     expect(script.type).toBe('module');
-    expect(assets.filter((name) => name.endsWith('.js')).map((name) => '/assets/' + name))
-      .toEqual([script.getAttribute('src')]);
+    expect(script.getAttribute('src')).toMatch(/^\/assets\/main-[\w-]+\.js$/);
+    const player = await readFile(join(root, 'dist', script.getAttribute('src')!), 'utf8');
+    const world = assets.find((name) => /^world-.*\.js$/.test(name));
+    expect(world).toBeDefined();
+    expect(player).toContain(`./${world}`);
+    expect(await readFile(join(root, 'dist/assets', world!), 'utf8')).toContain('three.js authors');
+    const films = assets.filter((name) => name.endsWith('.mp4'));
+    expect(films).toHaveLength(4);
+    for (const film of films) expect(player).toContain('/assets/' + film);
     for (const name of assets.filter((name) => name.endsWith('.css'))) {
       const css = await readFile(join(root, 'dist/assets', name), 'utf8');
       expect(css).not.toMatch(/@font-face|url\(\s*['"]?https?:\/\//);

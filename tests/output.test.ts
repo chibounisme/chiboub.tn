@@ -45,6 +45,7 @@ it.each([
   ['SVG script', 'image.svg', '<svg><script>alert(1)</script></svg>', 'Executable content'],
   ['SVG image reference', 'image.svg', '<svg><image href="/missing.webp" /></svg>', 'Missing local target'],
   ['remote SVG reference', 'image.svg', '<svg><use href="https://example.com/icons.svg#icon" /></svg>', 'External or inline asset'],
+  ['unlisted movie', 'stray.mp4', 'unused', 'Unexpected published file'],
   ['published script', 'app.js', 'alert(1)', 'Unexpected published file'],
   ['source map', 'site.css.map', '{}', 'Unexpected published file'],
   ['unused asset', 'unused.svg', svg, 'Unreferenced published asset'],

@@ -1,175 +1,170 @@
-import { describe, expect, it, vi } from 'vitest';
-import { renderPage } from '../src/render';
-import { camera, duration, finale, prologue, type Vec } from '../scripts/orbit/camera';
-import { choreograph } from '../scripts/orbit/choreography';
-import { story } from '../scripts/orbit/story';
-import { sculpture } from '../scripts/orbit/models';
-import { dolly } from '../scripts/orbit/blocking';
-import { mesh, stride } from '../scripts/orbit/mesh';
-import { trace } from '../scripts/orbit/outlines';
-import type { Layout } from '../scripts/orbit/type';
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import * as THREE from 'three';
+import { Cadence, INTRO, OUTRO, FOV, LENGTH, SETTLE, MASK, GRAIN, inkTarget, pose, phase, cover, filmSource, fit, opacity, preferLite } from '../scripts/orbit/motion.ts';
+import { placeLetters, inkSeeds, shutter } from '../scripts/orbit/world.ts';
+import { solid } from '../scripts/orbit/type.ts';
+import type { PageAnchor } from '../scripts/orbit/paper.ts';
 
-it('retains the counter and separate dot when tracing and extruding a printed glyph', () => {
-  const width = 32;
-  const data = new Uint8ClampedArray(4 * width * width);
-  for (let i = 0; i < width * width; i++) {
-    const r = Math.hypot(i % width - 15.5, Math.floor(i / width) - 18.5);
-    const dot = Math.hypot(i % width - 15.5, Math.floor(i / width) - 3) < 2;
-    if (dot || (r < 11 && r > 6)) data[i * 4 + 3] = 255;
+const desktop = [1280, 720] as const;
+const phone = [390, 844] as const;
+const firstNative = Math.ceil(INTRO * 60);
+const lastNative = Math.floor((LENGTH - OUTRO) * 60);
+const settled = Math.ceil((LENGTH - SETTLE) * 60);
+
+test('the two edges use the video clock and meet an unobstructed middle', () => {
+  assert.equal(phase(0), 0);
+  assert.equal(phase(INTRO), 1);
+  assert.equal(phase(LENGTH - OUTRO), 1);
+  assert.equal(phase(LENGTH), 0);
+  for (let i = 0; i <= 120; i++) {
+    const k = i / 120;
+    assert.ok(Math.abs(phase(INTRO * k) - phase(LENGTH - SETTLE - (OUTRO - SETTLE) * k)) < 1e-12);
+    const { video, canvas } = opacity(k);
+    assert.ok(video === 1 || canvas === 1);
   }
-  const shape = trace({ data, width, height: width, colorSpace: 'srgb' }, width, 0, width);
-  expect(shape.rings).toHaveLength(3);
-  expect(shape.hole!.x).toBeCloseTo(0.5, 2);
-  expect(shape.hole!.y).toBeCloseTo(13 / 32, 2);
-  expect(shape.hole!.radius).toBeGreaterThan(0.165);
-  const vertices = mesh([{ shape, x: 0, y: 0, em: 1, ink: 1 }], 0.62);
-  expect(vertices.length % (stride * 3)).toBe(0);
-  expect(vertices.every(Number.isFinite)).toBe(true);
-  let back = 0;
-  for (let i = 0; i < vertices.length; i += 3 * stride) {
-    back = Math.min(back, vertices[i + 2]!, vertices[i + stride + 2]!, vertices[i + stride * 2 + 2]!);
-    const side = (a: number, b: number) => {
-      const u = i + stride * a;
-      const v = i + stride * b;
-      return (vertices[u]! - 0.5) * (vertices[v + 1]! - 13 / 32) -
-        (vertices[v]! - 0.5) * (vertices[u + 1]! - 13 / 32);
-    };
-    const edges = [side(0, 1), side(1, 2), side(2, 0)];
-    if (edges.every((d) => d > 0) || edges.every((d) => d < 0)) throw new Error('A triangle covers the opening');
+  assert.equal(LENGTH, 60);
+  for (let i = firstNative; i <= lastNative; i++) assert.equal(phase(i / 60), 1);
+  assert.ok(phase((firstNative - 1) / 60) < 1 && phase((lastNative + 1) / 60) < 1);
+  const anchor = { x: 235, y: 322, height: 9 };
+  for (let i = settled; i < LENGTH * 60; i++) {
+    const f = pose(phase(i / 60), ...phone, anchor);
+    assert.equal(f.x, anchor.x);
+    assert.equal(f.y, phone[1] - anchor.y);
   }
-  expect(back).toBeCloseTo(-0.62);
 });
 
-function chapters() {
-  const { html } = renderPage('/cv/', { css: '/assets/site.css' });
-  const article = new DOMParser().parseFromString(html, 'text/html').querySelector('article')!;
-  return { article, film: story(article) };
+test('cadence ignores duplicates, tolerates a late frame and notices persistent misses', () => {
+  for (const fps of [30, 60]) {
+    const clock = new Cadence(fps);
+    const unique = Array.from({ length: 121 }, (_, i) => clock.sample(i / 120));
+    assert.equal(unique.filter(Boolean).length, fps + 1);
+    assert.ok(!clock.slow);
+    clock.sample(1 + 3 / fps);
+    for (let i = 4; i < 10; i++) clock.sample(1 + i / fps);
+    assert.ok(!clock.slow);
+    for (let i = 11; i < 16; i += 2) clock.sample(1 + i / fps);
+    assert.ok(clock.slow);
+    const compositor = new Cadence(fps);
+    for (let i = 1; i <= 4; i++) compositor.sample(i / fps, 2 * i);
+    assert.ok(compositor.slow);
+  }
+});
+
+test('millisecond-rounded clocks deliver every source frame without a false slowdown', () => {
+  for (const fps of [30, 60]) {
+    for (const hz of [fps, 120]) {
+      const clock = new Cadence(fps);
+      for (let i = 0; i <= hz * 3; i++) {
+        const time = Math.round(i / hz * 1000) / 1000;
+        assert.equal(clock.sample(time), i % (hz / fps) === 0);
+        assert.ok(!clock.slow);
+      }
+    }
+  }
+});
+
+test('fractional refresh rates keep a steady cadence through both page transitions', () => {
+  for (const fps of [30, 60]) {
+    for (const hz of [59.94, 90, 119.88, 144, 165, 180, 240]) {
+      for (const start of [0, LENGTH - OUTRO - 0.13]) {
+        const clock = new Cadence(fps);
+        const interval = Math.round(hz) / fps;
+        let last = 0;
+        let draws = 0;
+        for (let i = 0; i <= INTRO * hz; i++) {
+          if (!clock.sample(Math.round((start + i / hz) * 500) / 500)) continue;
+          if (draws) assert.ok(i - last >= Math.floor(interval) && i - last <= Math.ceil(interval), [fps, hz, i, last].join('/'));
+          draws++;
+          last = i;
+          assert.equal(clock.slow, false);
+        }
+        assert.ok(Math.abs(draws - INTRO * fps) < 1, [fps, hz, draws].join('/'));
+      }
+    }
+  }
+});
+
+test('native object-fit and texture coordinates cover both layouts', () => {
+  assert.equal(filmSource(...desktop, false), '/scripts/orbit/media/wide.mp4');
+  assert.equal(filmSource(...phone, false), '/scripts/orbit/media/tall.mp4');
+  assert.equal(filmSource(...phone, true), '/scripts/orbit/media/lite-tall.mp4');
+  assert.equal(filmSource(...desktop, true), '/scripts/orbit/media/lite.mp4');
+  assert.equal(preferLite({ deviceMemory: 4 }, true), true);
+  assert.equal(preferLite({ hardwareConcurrency: 2 }, true), true);
+  assert.equal(preferLite({ connection: { saveData: true } }, false), true);
+  assert.equal(preferLite({ connection: { downlink: 5 } }, false), true);
+  assert.equal(preferLite({ connection: { downlink: 10 } }, true), false);
+  assert.equal(preferLite({ deviceMemory: 8, hardwareConcurrency: 8 }, true), false);
+  for (const viewport of [desktop, phone, [720, 720], [2560, 1080]] as const) {
+    for (const media of [[1920, 1080], [1080, 1920], [1280, 720]] as const) {
+      const [x, y] = cover(viewport[0], viewport[1], media[0], media[1]);
+      const mode = fit(viewport[0], viewport[1], media[0], media[1]);
+      assert.equal(mode === 'cover' ? Math.max(x, y) : Math.min(x, y), 1);
+      assert.ok(Math.abs((x * media[0]) / (y * media[1]) - viewport[0] / viewport[1]) < 1e-8);
+    }
+  }
+});
+
+function printedO() {
+  const width = 140;
+  const height = 160;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    const d = Math.hypot((i % width - 70) / 63, (Math.floor(i / width) - 80) / 74);
+    data[i * 4 + 3] = d >= 0.63 && d <= 1 ? 255 : 0;
+  }
+  return solid({ width, height, data }, 0.85);
 }
 
-it('keeps every CV section on the printed pages and reaches the last bar on time', () => {
-  const { article, film } = chapters();
-  expect(film.map((scene) => scene.start)).toEqual([prologue, 32, 48, 60, 76, 88, 104, 120]);
-  const print = film.map((chapter) => chapter.text).join(' ');
-  for (const node of article.querySelectorAll('h1,h2,h3,h4,header p,span,li,dt,dd,article > p')) {
-    const line = node.textContent.trim().replace(/\s+/g, '');
-    expect(print.replace(/\s+/g, '')).toContain(line);
-  }
-  let clock = prologue;
-  for (const chapter of film) {
-    expect(chapter.start).toBe(clock);
-    for (const shot of chapter.shots) {
-      expect([shot.hero, shot.heading, ...shot.lines].every(Boolean)).toBe(true);
-      clock += 4;
-    }
-  }
-  expect(clock).toBe(finale);
-  expect(duration - clock).toBe(12);
-});
-
-it('keeps both titles on the same camera rail throughout each handoff', () => {
-  for (const [index, chapter] of chapters().film.entries()) {
-    const { rig, groups } = sculpture(index);
-    expect(groups.length).toBeGreaterThan(0);
-    for (const { vertices } of groups) {
-      expect(vertices.length % 30).toBe(0);
-      expect(vertices.every(Number.isFinite)).toBe(true);
-    }
-    const move = dolly();
-    for (let beat = 1; beat < chapter.shots.length; beat++) {
-      for (const aspect of [390 / 844, 1, 16 / 9]) {
-        for (const offset of [-0.5, 0, 0.5]) {
-          const a = choreograph(index, beat - 1, 4 + offset, aspect);
-          const b = choreograph(index, beat, offset, aspect);
-          expect([a.eye, a.forward, a.lens, a.focus, a.motion]).toEqual([b.eye, b.forward, b.lens, b.focus, b.motion]);
-          expect(a.model.every(Number.isFinite) && b.model.every(Number.isFinite)).toBe(true);
-          const pose = move(rig, index, beat * 4 + offset, aspect);
-          expect(pose?.view.elements.every(Number.isFinite)).toBe(true);
-          expect(pose?.shade.elements.every(Number.isFinite)).toBe(true);
-        }
+test('the camera follows a real stroke through the tilted letter to the film', () => {
+  const mesh = new THREE.Mesh(printedO());
+  const group = new THREE.Group();
+  group.add(mesh);
+  for (const [w, h] of [desktop, phone, [2240, 960]] as const) {
+    const camera = new THREE.PerspectiveCamera(FOV, w / h, 0.0005, 2500);
+    const g = { ch: 'o', x: 0.31 * w, y: 0.59 * h, height: 9, width: 7.65 };
+    const anchor: PageAnchor = { ...inkTarget(g), letters: [g], style: document.body.style, index: 0 };
+    let lastDistance = Infinity;
+    let lastRadius = 0;
+    for (let i = 0; i <= firstNative; i++) {
+      const progress = phase(i / 60);
+      const f = pose(progress, w, h, anchor);
+      assert.ok(f.distance <= lastDistance + 1e-10 && f.radius >= lastRadius);
+      lastDistance = f.distance;
+      lastRadius = f.radius;
+      placeLetters(group, anchor, f, w, h);
+      group.updateMatrixWorld(true);
+      const center = new THREE.Vector3().applyMatrix4(group.matrixWorld).project(camera);
+      assert.ok(Math.abs((center.x + 1) * w / 2 - f.x) < 1e-6);
+      assert.ok(Math.abs((center.y + 1) * h / 2 - f.y) < 1e-6);
+      if (f.t <= 1.1) {
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(new THREE.Vector2(center.x, center.y), camera);
+        assert.ok(ray.intersectObject(mesh).length > 0);
       }
+      const previous = shutter(new THREE.Matrix4(), progress, w, h, anchor);
+      assert.ok(previous.elements.every(Number.isFinite));
+      if (i === 0) assert.equal(f.zoom, 1);
+      if (f.t >= 1.50) assert.ok(f.radius > 0.4 * Math.hypot(w, h));
+      if (f.t >= 1.55) assert.ok(f.radius > 0.5 * Math.hypot(w, h));
     }
   }
 });
 
-const layout: Layout = {
-  x: 3, y: -6, height: 24, headX: -2.72, headWidth: 8.08, roleX: -5.52, roleY: -1.17,
-  roleWidth: 2.47, radius: 0.152, spark: [-0.89, 0.4], dot: [0.25, 0.16],
-};
-
-describe.each([16 / 9, 4 / 3, 390 / 844, 320 / 800])('camera at aspect ratio %f', (aspect) => {
-  it('starts and ends precisely on the document plane', () => {
-    for (const t of [0, duration]) {
-      const frame = camera(layout, aspect, t);
-      expect(frame.eye[0]).toBeCloseTo(layout.x);
-      expect(frame.eye[1]).toBeCloseTo(layout.y);
-      expect(frame.eye[2] / frame.lens).toBeCloseTo(layout.height);
-      expect(frame.forward[2]).toBeCloseTo(-1);
-      expect(frame.right[0]).toBeCloseTo(1);
-      expect(frame.up[1]).toBeCloseTo(1);
-      expect(frame.mood).toBe(0);
-      for (const [x, y, z, scale] of frame.layers) {
-        expect(Math.hypot(x, y, z)).toBe(0);
-        expect(scale).toBe(1);
-      }
-    }
-  });
-
-  it('clears both sides of the letter, then frames the full role during the reveal', () => {
-    let passage = 0;
-    let returnPath = Infinity;
-    let widest = 0;
-    for (let i = 0; i <= duration * 30; i++) {
-      const t = i / 30;
-      const { eye, right, forward, layers, lens } = camera(layout, aspect, t);
-      if (eye[2] <= 0 && eye[2] >= -0.62) {
-        if (t <= 13) passage = Math.max(passage, Math.hypot(eye[0], eye[1]));
-        else returnPath = Math.min(returnPath, -eye[1] - 0.5);
-      }
-      if (t < 13.5 || (t > prologue && t < finale) || t > finale + 5.1) continue;
-      const [x, y, z, scale] = layers[1]!;
-      for (const edge of [-0.5, 0.5]) {
-        const p = [
-          x + scale * (layout.roleX + edge * layout.roleWidth) - eye[0],
-          y + scale * layout.roleY - eye[1], z - eye[2],
-        ];
-        const dot = (v: Vec) => v.reduce((sum, value, j) => sum + value * p[j]!, 0);
-        widest = Math.max(widest, Math.abs(lens * dot(right) / (dot(forward) * aspect)));
-      }
-    }
-    expect(passage).toBeGreaterThan(0);
-    expect(passage).toBeLessThan(layout.radius);
-    expect(Number.isFinite(returnPath)).toBe(true);
-    expect(returnPath).toBeGreaterThan(0);
-    expect(widest).toBeLessThan(0.46);
-  });
-});
-
-it('honours reduced motion and restores the original CV, scroll and focus after Escape', async () => {
-  document.body.innerHTML = '<div><article><header><p>Test.</p></header></article></div>';
-  const page = document.querySelector('div')!;
-  const original = page.innerHTML;
-  const restore = vi.fn();
-  vi.stubGlobal('scrollTo', restore);
-  vi.stubGlobal('scrollY', 137);
-  vi.stubGlobal('matchMedia', () => ({ matches: true }));
-  const frames: FrameRequestCallback[] = [];
-  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn));
-  vi.stubGlobal('cancelAnimationFrame', vi.fn());
-  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => new DOMRect() });
-  const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
-  await import('../scripts/orbit/main');
-  const button = document.querySelector('button')!;
-  button.focus();
-  button.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
-  expect(page.inert).toBe(true);
-  expect(document.documentElement.classList.contains('orbit-light')).toBe(true);
-  expect(context).not.toHaveBeenCalled();
-  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' }));
-  frames.shift()!(performance.now() + 500);
-  expect(document.querySelector('canvas')).toBeNull();
-  expect(page.inert).toBe(false);
-  expect(page.innerHTML).toBe(original);
-  expect(restore).toHaveBeenCalledWith(0, 137);
-  expect(document.activeElement).toBe(button);
-  Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
+test('the print pattern uses only inked pixels, leaving the selected grain open', () => {
+  const [w, h] = MASK;
+  const mask = new Uint8Array(w * h * 9);
+  for (let y = 0; y < h * 3; y++) mask.fill(236, y * w * 3, y * w * 3 + w * 1.5);
+  const dots = inkSeeds(mask, 9);
+  assert.equal(dots.length % 8, 0);
+  assert.deepEqual(inkSeeds(mask, 9), dots);
+  let count = 0;
+  for (let i = 0; i < dots.length; i += 8) {
+    if (dots[i + 7]) continue;
+    assert.ok(dots[i]! < 0);
+    assert.ok(Math.hypot(dots[i]!, dots[i + 1]!) > 0.69 * GRAIN);
+    count++;
+  }
+  assert.ok(count > 5000);
 });
