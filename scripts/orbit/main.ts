@@ -1,7 +1,9 @@
 import './orbit.css';
+import map from './mediterranean.png';
 import { clamp, duration, ease } from './camera.ts';
 import { score } from './music.ts';
 import { renderer } from './renderer.ts';
+import { story } from './story.ts';
 import { measure, typeset } from './type.ts';
 
 const page = document.querySelector<HTMLElement>('body > div')!;
@@ -40,7 +42,8 @@ function play() {
   canvas.id = 'orbit-film';
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'button');
-  canvas.setAttribute('aria-label', 'Return to CV. Press M to toggle the music.');
+  const label = 'Tap or press Escape to return to the CV. Space pauses the film. M toggles sound.';
+  canvas.setAttribute('aria-label', label);
   canvas.setAttribute('aria-keyshortcuts', 'Escape Space Enter M');
   document.body.append(canvas);
   document.documentElement.classList.add('orbit-active');
@@ -70,8 +73,13 @@ function play() {
       if (gl) {
         const scene = typeset(measure(page, view), view.width, view.height);
         if (scene) {
-          film = renderer(gl, scene);
+          film = renderer(gl, { ...scene, chapters: story(page.querySelector('article')!) });
           film.draw(0);
+          const atlas = document.createElement('img');
+          atlas.onload = () => {
+            if (canvas.isConnected) film?.mapEarth(atlas);
+          };
+          atlas.src = map;
         }
       }
     } catch {
@@ -88,17 +96,25 @@ function play() {
       document.documentElement.classList.add('orbit-dolly');
     }
   }
-  const start = (audio?.currentTime ?? 0) + 0.12;
-  const clock = performance.now() + 120;
+  const lead = audio ? 0.28 : 0;
+  const start = (audio?.currentTime ?? 0) + lead;
+  let clock = performance.now() + lead * 1000;
   if (audio) {
     try {
-      volume = score(audio, start);
+      volume = score(audio, start, length);
       volume.value = muted ? 0 : 1;
     } catch {
       void audio.close().catch(() => {});
       audio = undefined;
     }
   }
+  const paused = document.createElement('div');
+  paused.id = 'orbit-paused';
+  paused.setAttribute('role', 'status');
+  paused.textContent = 'Paused · Tap or Space to resume';
+  let elapsed = -lead;
+  let synced = false;
+  let deadline = clock + 500;
   let animation = 0;
   let frames = 0;
   let last = 0;
@@ -106,6 +122,7 @@ function play() {
   let exitOpacity = 0;
   function restore() {
     cancelAnimationFrame(animation);
+    paused.remove();
     canvas.remove();
     film?.dispose();
     gl?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -122,14 +139,51 @@ function play() {
   function volumeTo(value: number, fade: number) {
     if (audio && volume) volume.setTargetAtTime(value, audio.currentTime, fade);
   }
+  function suspend() {
+    if (!film) return restore();
+    if (paused.isConnected || exit !== undefined) return;
+    cancelAnimationFrame(animation);
+    void audio?.suspend().catch(() => {});
+    canvas.setAttribute('aria-label', paused.textContent);
+    document.body.append(paused);
+  }
+  function toggle() {
+    if (!film) return stop();
+    if (exit !== undefined) return;
+    if (!paused.isConnected) return suspend();
+    paused.remove();
+    canvas.setAttribute('aria-label', label);
+    frames = 0;
+    clock = performance.now() - elapsed * 1000;
+    synced = false;
+    deadline = performance.now() + 950;
+    void audio?.resume().catch(() => {});
+    animation = requestAnimationFrame(frame);
+  }
   function stop() {
     if (exit !== undefined) return;
+    if (paused.isConnected) {
+      paused.remove();
+      animation = requestAnimationFrame(frame);
+    }
     exit = performance.now();
     exitOpacity = Number(canvas.style.opacity);
     volumeTo(0, 0.052);
   }
   function frame(now: number) {
-    const elapsed = audio?.state === 'running' ? audio.currentTime - start : (now - clock) / 1000;
+    if (audio?.state === 'running') {
+      synced = true;
+      elapsed = Math.max(elapsed, audio.currentTime - start);
+    } else if (!audio || !film) {
+      elapsed = (now - clock) / 1000;
+    } else if (synced && exit === undefined) {
+      return suspend();
+    } else if (now > deadline) {
+      void audio.close().catch(() => {});
+      audio = undefined;
+      elapsed = Math.max(0, elapsed);
+      clock = now - elapsed * 1000;
+    }
     if (elapsed >= length || (exit !== undefined && now - exit >= 430)) {
       restore();
       return;
@@ -165,12 +219,12 @@ function play() {
       localStorage.setItem('orbit.mute', muted ? '1' : '0');
     } catch { /* Optional preference. */ }
   }
-  canvas.addEventListener('click', stop);
+  canvas.addEventListener('click', () => paused.isConnected ? toggle() : stop());
   canvas.addEventListener('webglcontextlost', () => {
     if (canvas.isConnected) restore();
   });
   animation = requestAnimationFrame(frame);
-  return { stop, restore, mute };
+  return { stop, restore, mute, toggle, suspend };
 }
 
 function launch() {
@@ -186,7 +240,7 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'Space' && !interactive) {
     event.preventDefault();
     if (!event.repeat) {
-      if (current) current.stop();
+      if (current) current.toggle();
       else launch();
     }
   }
@@ -200,7 +254,7 @@ window.addEventListener('resize', () => {
   position();
 }, { signal });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) current?.restore();
+  if (document.hidden) current?.suspend();
 }, { signal });
 window.addEventListener('pagehide', () => current?.restore(), { signal });
 if (import.meta.hot) {
