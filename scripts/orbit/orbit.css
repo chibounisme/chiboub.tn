@@ -23,21 +23,16 @@ html, body {
   isolation: isolate;
   user-select: none;
   -webkit-user-select: none;
-  touch-action: manipulation;
+  touch-action: pinch-zoom;
   background: radial-gradient(ellipse at center, #13243b, #080e1e 36%, #030712 72%);
 }
 
-video, canvas, #curtain {
+canvas, #curtain {
   position: absolute;
   inset: 0;
   display: block;
   width: 100%;
   height: 100%;
-}
-
-video, canvas {
-  object-fit: cover;
-  pointer-events: none;
 }
 
 [hidden], #controls[hidden] {
@@ -67,9 +62,8 @@ video, canvas {
   pointer-events: none;
 }
 
-[data-state="buffering"] #curtain {
-  transition-delay: 380ms;
-  background: #03071299;
+[data-state="loading"] #curtain {
+  transition: none;
 }
 
 #beacon {

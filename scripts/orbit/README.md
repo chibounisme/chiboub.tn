@@ -1,15 +1,10 @@
 # Reverse Tide
 
-The unlisted `/orbit/` page starts a one-minute film muted and inline. Tap the picture to turn on sound. Space pauses or resumes, M toggles sound and F enters fullscreen on supported devices. If autoplay is blocked, select **Play film**. The film contains sustained motion and brief lightning.
+The unlisted `/orbit/` page opens a one-minute, real-time 3D flight. Move the mouse or drag to look around. Tap the scene for sound. Space pauses or resumes, M toggles sound and F toggles fullscreen on supported devices. The flight contains sustained motion and brief lightning. Reduced motion disables the opening zoom, pointer movement and lightning.
 
-The loading light opens into the first shot and returns at the end. Three.js follows the video clock for the first and last 4.8 seconds. The video plays directly between them. Without WebGL the same light opens as a circular reveal. Reduced motion replaces the zoom with a fade.
+The page needs WebGL 2. Three.js loads the meshes, textures and whale rig from `media/archipelago.glb`. The loading light stays visible while the GPU prepares the surface, breach and underwater passes. The camera adapts to the available viewport, including orientation changes while paused. On slower devices the renderer reduces the drawing buffer resolution while the canvas continues to fill the page.
 
-Each MP4 contains the ocean flight and the same stereo mix. Playback selects one orientation and resolution at a time. Rotating the device keeps the current stream and crops it to the viewport. Replay selects the new orientation.
-
-| Files | Picture | Frame rate |
-| --- | --- | --- |
-| `wide.mp4`, `tall.mp4` | 1080p landscape or portrait | 60 fps |
-| `lite.mp4`, `lite-tall.mp4` | 720p landscape or portrait | 30 fps |
+The flight starts muted. When enabled, `media/tide.mp3` joins at the current position and the audio clock drives the camera, skeletal animation, ocean and particles. Hiding the tab pauses the flight and score together.
 
 ## Sources
 

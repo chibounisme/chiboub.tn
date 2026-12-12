@@ -6,6 +6,8 @@ import type * as Renderer from '../src/render.tsx';
 import { checkImageBudget } from './image-budget.ts';
 import { checkOutput } from './check-output.ts';
 
+const threeLicense = await readFile('node_modules/three/LICENSE', 'utf8');
+const meshoptCopyright = 'Copyright (C) 2016-2026, by Arseny Kapoulkine (arseny.kapoulkine@gmail.com)';
 const root = process.cwd();
 const work = resolve(root, '.build');
 const rendererDir = join(work, 'renderer');
@@ -30,7 +32,7 @@ try {
         output: {
           codeSplitting: { groups: [{ name: 'three-core', test: /three\.core\.js$/ }] },
           comments: { legal: true },
-          banner: `/*!\n${await readFile('node_modules/three/LICENSE', 'utf8')}*/`,
+          banner: `/*!\n${threeLicense.replace('three.js authors', `three.js authors\n${meshoptCopyright}`)}*/`,
         },
       },
     },
@@ -100,7 +102,7 @@ try {
   await rm(resolve(root, 'dist'), { recursive: true, force: true });
   await rename(output, resolve(root, 'dist'));
   console.log(
-    `Generated ${paths.length} content pages, Orbit film, About redirect, and 404 page.`,
+    `Generated ${paths.length} content pages, Orbit flight, About redirect, and 404 page.`,
   );
 } finally {
   await rm(work, { recursive: true, force: true });
