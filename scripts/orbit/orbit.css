@@ -1,58 +1,242 @@
-html:not([data-tide-film]), html:not([data-tide-film]) body, html:not([data-tide-film]) body > div {
-  cursor:pointer;
+* {
+  box-sizing: border-box;
 }
-#tide-glint {
-  position:absolute; z-index:6; width:36px; height:36px; transform:translate(-50%,-50%);
-  cursor:pointer; border:0; padding:0; background:none; border-radius:50%; touch-action:manipulation;
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #030712;
+  color: #fff5dd;
+  color-scheme: dark;
+  font: 14px/1.4 system-ui, sans-serif;
 }
-#tide-glint::before, #tide-glint::after {
-  content:""; position:absolute; top:50%; left:50%; pointer-events:none;
-  transform:translate(-50%,-50%); border-radius:50%;
+
+#orbit {
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  background: radial-gradient(ellipse at center, #13243b, #080e1e 36%, #030712 72%);
 }
-#tide-glint::before {
-  width:4px; height:4px;
-  background:radial-gradient(#fffcec 15%, #ffce78 42%, #ff9d3340 65%, transparent 76%);
-  box-shadow:0 0 6px #ffc3769c;
+
+video, canvas, #curtain {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
-#tide-glint::after {
-  width:18px; height:18px;
-  background:radial-gradient(ellipse 48% 6% at center, #fff5d6, transparent),
-             radial-gradient(ellipse 7% 42% at center, #defaff, transparent);
-  animation:tide-light 4.8s ease-in-out .8s infinite; opacity:.14;
+
+video, canvas {
+  object-fit: cover;
+  pointer-events: none;
 }
-@keyframes tide-light {
-  0%,28%,100% { opacity:.12; transform:translate(-50%,-50%) scale(.32) rotate(-24deg) }
-  12% { opacity:.94; transform:translate(-50%,-50%) scale(1.08) rotate(-8deg) }
+
+[hidden], #controls[hidden] {
+  display: none;
 }
-@media (hover:hover) {
-  #tide-glint:hover::after { opacity:.92; animation:none }
+
+#curtain {
+  background: radial-gradient(ellipse at center, #11213a, #070d1c 38%, #030712 73%);
+  transition: opacity 450ms ease, visibility 450ms;
+  text-align: center;
 }
-@media (prefers-reduced-motion:reduce) {
-  #tide-glint::after { animation:none; opacity:.6 }
+
+#curtain::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 36px 26px, #fce4bd77, transparent 1.1px) 0 0 / 157px 163px,
+    radial-gradient(circle at 90px 63px, #a9e6ff6b, transparent 1.5px) 0 0 / 337px 273px,
+    radial-gradient(circle at 11px 47px, #88bfff57, transparent 1px) 0 0 / 83px 103px;
+  mask-image: radial-gradient(ellipse, #000 15%, #0001 88%);
 }
-html[data-tide-film] { overflow:hidden; overscroll-behavior:none }
-html[data-tide-film="gutter"] { scrollbar-gutter:stable }
-html[data-tide-film] #tide-glint { visibility:hidden }
-#tide-film {
-  position:fixed; inset:0; z-index:2147483647; isolation:isolate; cursor:none;
-  user-select:none; -webkit-user-select:none; touch-action:none; outline:none; overflow:hidden;
+
+:is([data-state="playing"], [data-state="paused"]) #curtain {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
-#tide-film::before {
-  content:""; position:absolute; left:0; top:0; width:90px; height:90px; pointer-events:none;
-  background:radial-gradient(#fffde2 1%, #ffd089 2%, #ffac4740 5%, transparent 26%),
-    radial-gradient(ellipse 50% 2% at center,#ffd892af,transparent),
-    radial-gradient(ellipse 1% 18% at center,#afe5ff98,transparent);
-  opacity:var(--light,0); transform:var(--aim,none);
+
+[data-state="buffering"] #curtain {
+  transition-delay: 380ms;
+  background: #03071299;
 }
-#tide-film video, #tide-film canvas {
-  position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
-  outline:none; pointer-events:none; background:transparent;
+
+#beacon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: clamp(80px, 22vmin, 142px);
+  transform: translate(-50%, -50%);
+  color: #ffd69b;
 }
-#tide-film video { opacity:0 }
-#tide-film button {
-  position:absolute; left:50%; transform:translateX(-50%);
-  bottom:calc(22px + env(safe-area-inset-bottom, 0px));
-  min-height:44px; padding:0 18px; border:1px solid #ffffff52; border-radius:25px;
-  background:#071516d9; color:#fff; font-size:15px; cursor:pointer; touch-action:manipulation;
+
+#beacon::before, #beacon::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
 }
-@media print { #tide-film, #tide-glint { display:none } }
+
+#beacon::before {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 27%, white, #ffedbe 14%, #f1a45c 30%, #4b314a 56%, #112640 68%, #c7f7ff);
+  box-shadow: 0 0 4px #ffeaaa, 0 0 18px #ffb256a3, 0 0 66px 12px #ff985f52;
+}
+
+#beacon::after {
+  width: 140%;
+  height: 2px;
+  background: radial-gradient(ellipse, #fff8d9, #e8965733 38%, transparent 70%);
+}
+
+#beacon svg {
+  display: block;
+  width: 100%;
+  stroke-width: 0.85;
+  animation: drift 12s linear infinite;
+}
+
+#caption {
+  position: absolute;
+  top: calc(50% + clamp(45px, 13vmin, 84px));
+  width: 100%;
+}
+
+h1, #status {
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0.31em;
+  text-indent: 0.31em;
+  text-transform: uppercase;
+  margin: 0 0 10px;
+}
+
+#status {
+  font-size: 10px;
+  font-weight: 450;
+  letter-spacing: 0.19em;
+  color: #abbed7;
+}
+
+#status:empty {
+  display: none;
+}
+
+#controls {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  display: flex;
+  gap: 7px;
+  transition: opacity 230ms ease;
+}
+
+[data-quiet] {
+  cursor: none;
+}
+
+[data-quiet] #controls:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 11px;
+  border-radius: 99px;
+  border: 1px solid #fff4;
+  color: white;
+  background: #030914b8;
+  cursor: pointer;
+  font: 500 14px/1 system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible {
+  outline: 2px solid #ffdb99;
+  outline-offset: 3px;
+}
+
+button:active {
+  background: #11243c;
+}
+
+#start {
+  padding: 0 25px;
+  background: #ffdfad;
+  color: #111625;
+  margin-top: 6px;
+}
+
+#sound span {
+  padding-right: 5px;
+}
+
+button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.65;
+}
+
+[aria-label="Pause"] .play-icon, [aria-label="Play"] .pause-icon,
+[aria-label="Unmute"] .sound-icon, [aria-label="Mute"] :is(.muted-icon, span),
+[aria-label="Enter fullscreen"] .shrink-icon, [aria-label="Exit fullscreen"] .expand-icon {
+  display: none;
+}
+
+noscript {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #030712;
+}
+
+@keyframes drift {
+  to { transform: rotate(360deg) }
+}
+
+@media (max-height: 360px) {
+  #curtain:has(#start:not([hidden])) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+  }
+
+  #curtain:has(#start:not([hidden])) :is(#beacon, #caption) {
+    position: relative;
+    inset: auto;
+    transform: none;
+  }
+
+  #curtain:has(#start:not([hidden])) #caption { width: auto }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #beacon svg { animation: none }
+  #curtain, #controls { transition: none }
+}

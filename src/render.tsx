@@ -4,6 +4,7 @@ import Layout, { type Page } from './components/Layout';
 import AboutPage from './pages/AboutPage';
 import BlogPage from './pages/BlogPage';
 import CvPage from './pages/CvPage';
+import OrbitPage from './pages/OrbitPage';
 import PostPage from './pages/PostPage';
 import NotFoundPage from './pages/NotFoundPage';
 import { getAllPosts, getPostBySlug } from './lib/posts';
@@ -13,7 +14,7 @@ const siteDescription =
   'Mohamed Chiboub, AI engineer. Notes on building AI assistants and developer tools.';
 export interface Assets {
   css: string;
-  orbit?: { script: string; css?: string };
+  orbit?: { script: string; css: string };
 }
 
 export function pagePaths() {
@@ -27,7 +28,14 @@ export function pagePaths() {
 
 export function renderPage(pathname: string, assets: Assets) {
   const path = pathname.replace(/\/+$/, '') || '/';
-  const orbit = path === '/orbit' ? assets.orbit : undefined;
+  if (path === '/orbit' && assets.orbit) {
+    return {
+      html: '<!doctype html>' + renderToStaticMarkup(
+        <OrbitPage url={siteUrl + '/orbit/'} {...assets.orbit} />,
+      ),
+      status: 200,
+    };
+  }
   let title = 'Page not found';
   let description = siteDescription;
   let canonical = siteUrl + '/404.html';
@@ -78,7 +86,7 @@ export function renderPage(pathname: string, assets: Assets) {
     page = 'blog';
     content = <BlogPage />;
     status = 200;
-  } else if (path === '/cv' || orbit) {
+  } else if (path === '/cv') {
     title = 'CV';
     canonical = siteUrl + '/cv/';
     description =
@@ -133,13 +141,6 @@ export function renderPage(pathname: string, assets: Assets) {
           {status === 404 && <meta name="robots" content="noindex" />}
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <link rel="stylesheet" href={assets.css} />
-          {orbit && (
-            <>
-              <meta name="robots" content="noindex,nofollow" />
-              {orbit.css && <link rel="stylesheet" href={orbit.css} />}
-              <script type="module" src={orbit.script} />
-            </>
-          )}
         </head>
         <body className="font-sans text-base leading-[1.8] text-site-text selection:bg-site-accent selection:text-site-bg [&_:where(:focus-visible)]:outline-2 [&_:where(:focus-visible)]:outline-offset-5 [&_:where(:focus-visible)]:outline-site-accent [&_a]:decoration-1 [&_a]:underline-offset-5 [&_svg]:max-w-full">
           <Layout page={page}>{content}</Layout>

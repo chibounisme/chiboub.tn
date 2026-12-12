@@ -1,255 +1,260 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mountPortal } from '../scripts/orbit/main.ts';
-import { INTRO, LENGTH, SETTLE } from '../scripts/orbit/motion.ts';
-import { findAnchor } from '../scripts/orbit/paper.ts';
+import { mountFilm } from '../scripts/orbit/main.ts';
+import { INTRO, LENGTH, OUTRO, phase, radius } from '../scripts/orbit/motion.ts';
 import { renderPage } from '../src/render.tsx';
 
-let unmount: ReturnType<typeof mountPortal>;
+const world = vi.hoisted(() => ({
+  prepare: vi.fn().mockResolvedValue(undefined),
+  draw: vi.fn(() => true),
+  dispose: vi.fn(),
+}));
+vi.mock('../scripts/orbit/world.ts', () => ({ createWorld: () => world }));
+
+let unmount: ReturnType<typeof mountFilm>;
 afterEach(() => {
   unmount?.();
   unmount = undefined;
+  for (const key of ['fullscreenEnabled', 'fullscreenElement', 'exitFullscreen']) Reflect.deleteProperty(document, key);
   vi.useRealTimers();
-  localStorage.removeItem('orbit.mute');
 });
 
 function press(key: string) {
   window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
 }
 
-function setup({ reduced = false, saveData = false } = {}) {
+function setup({ portrait = false, reduced = false, saveData = false, blocked = false, native = false, standard = false } = {}) {
   vi.useFakeTimers();
-  vi.stubGlobal('matchMedia', (q: string) => Object.assign(new EventTarget(), {
-    matches: q.includes('reduced-motion') && reduced,
+  vi.stubGlobal('matchMedia', (query: string) => Object.assign(new EventTarget(), {
+    matches: query.includes('reduced-motion') && reduced,
   }));
   vi.stubGlobal('navigator', { connection: { saveData } });
-  vi.stubGlobal('innerWidth', 1280);
-  vi.stubGlobal('innerHeight', 720);
-  const { html } = renderPage('/cv/', { css: '/site.css' });
+  vi.stubGlobal('innerWidth', portrait ? 390 : 1280);
+  vi.stubGlobal('innerHeight', portrait ? 844 : 720);
+  const { html } = renderPage('/orbit/', { css: '/site.css', orbit: { script: '/main.js', css: '/orbit.css' } });
   document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
-  const page = document.querySelector<HTMLElement>('body > div')!;
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const root = document.getElementById('orbit')!;
+  const video = root.querySelector('video')!;
+  const canvas = root.querySelector('canvas')!;
+  const button = (id: string) => root.querySelector<HTMLButtonElement>('#' + id)!;
+
   const media = HTMLMediaElement.prototype;
-  const play = vi.spyOn(media, 'play').mockResolvedValue();
-  const pause = vi.spyOn(media, 'pause').mockImplementation(() => {});
-  vi.spyOn(media, 'load').mockImplementation(() => {});
-  vi.spyOn(media, 'paused', 'get').mockReturnValue(false);
-  vi.spyOn(media, 'duration', 'get').mockReturnValue(LENGTH);
+  const paused = vi.spyOn(media, 'paused', 'get').mockReturnValue(true);
   const ready = vi.spyOn(media, 'readyState', 'get').mockReturnValue(4);
-  const world = {
-    prepare: vi.fn().mockResolvedValue(undefined),
-    dispose: vi.fn(),
-    cancel: vi.fn(),
-    draw: vi.fn(() => true),
-    ready: true,
-    anchor: findAnchor(innerWidth, innerHeight),
-  };
-  const listen = vi.spyOn(document, 'addEventListener');
-  const buildWorld = vi.fn((_canvas: HTMLCanvasElement, _video: HTMLVideoElement) => world);
-  unmount = mountPortal(buildWorld);
-  const trigger = document.querySelector<HTMLButtonElement>('#tide-glint')!;
-  const click = listen.mock.calls.find(([type]) => type === 'click')![1] as EventListener;
-  function tap(target: Element, detail = 1, pointerType = 'mouse', metaKey = false) {
-    const preventDefault = vi.fn();
-    click({ target, detail, pointerType, metaKey, isTrusted: true, button: 0, preventDefault, stopPropagation: vi.fn() } as unknown as MouseEvent);
-    return preventDefault;
+  vi.spyOn(media, 'duration', 'get').mockReturnValue(LENGTH);
+  vi.spyOn(media, 'load').mockImplementation(() => {});
+  const play = vi.spyOn(media, 'play').mockImplementation(() => {
+    paused.mockReturnValue(false);
+    return Promise.resolve();
+  });
+  if (blocked) play.mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'));
+  const pause = vi.spyOn(media, 'pause').mockImplementation(() => {
+    paused.mockReturnValue(true);
+  });
+  const send = (type: string) => video.dispatchEvent(new Event(type));
+  const enter = vi.fn();
+  const exit = vi.fn();
+  if (native) Object.assign(video, { webkitEnterFullscreen: enter, webkitExitFullscreen: exit });
+  if (standard) {
+    Object.assign(document, { fullscreenEnabled: true, exitFullscreen: exit });
+    Object.assign(root, { requestFullscreen: enter });
   }
-  function start() {
-    press(' ');
-    return document.querySelector('video')!;
-  }
-  return { page, play, pause, ready, world, buildWorld, trigger, tap, start };
-}
-
-it('starts at the second o in Boo and can find a visible letter farther down the CV', () => {
-  const { page } = setup();
-  const paragraph = page.querySelector('article > header > p:last-of-type')!;
-  const role = page.querySelector('h4')!;
-  vi.spyOn(paragraph, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, -300, 330, 120));
-  vi.spyOn(role, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 375, 200, 24));
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-    measureText: () => ({
-      actualBoundingBoxAscent: 9, actualBoundingBoxDescent: 0,
-      fontBoundingBoxAscent: 12, fontBoundingBoxDescent: 3,
-    }),
-  } as unknown as CanvasRenderingContext2D);
-  const range = document.createRange();
-  range.getBoundingClientRect = () => new DOMRect(50, range.startContainer.parentElement === role ? 375 : -300, 8, 18);
-  vi.spyOn(document, 'createRange').mockReturnValue(range);
-  const intro = findAnchor(390, 844);
-  expect(intro.node?.parentElement).toBe(paragraph);
-  expect(intro.letters.slice(0, 3).map((g) => g.ch)).toEqual(['o', 'o', 'B']);
-  expect(findAnchor(390, 844, true).node?.parentElement).toBe(role);
-});
-
-it('enters from the live CV and restores the original scroll, focus and text', () => {
-  const { page, start, trigger, play, pause } = setup();
-  const original = page.innerHTML;
-  const restore = vi.fn();
-  vi.stubGlobal('scrollTo', restore);
-  vi.stubGlobal('scrollY', 175);
-  trigger.focus();
-  const video = start();
-  expect(page.inert).toBe(true);
-  expect(video.playsInline).toBe(true);
-  expect(video.muted).toBe(false);
-  expect(play).toHaveBeenCalledOnce();
-  video.currentTime = 2;
-  video.dispatchEvent(new Event('playing'));
-  const transform = () => page.style.transform.replace(/\d+\.\d+/g, (n) => Number(n).toFixed(8));
-  const forward = transform();
-  expect(forward).toContain('perspective');
-  expect(video.style.clipPath).toContain('circle');
-  press(' ');
-  expect(pause).toHaveBeenCalledOnce();
-  press(' ');
-  expect(play).toHaveBeenCalledTimes(2);
-  press('m');
-  expect(video.muted).toBe(true);
-  video.currentTime = LENGTH - SETTLE - 2;
-  video.dispatchEvent(new Event('seeked'));
-  expect(transform()).toBe(forward);
-  vi.stubGlobal('scrollY', 0);
-  press('Escape');
-  expect(page.style.transform).toBe('');
-  expect(page.inert).toBe(false);
-  expect(document.activeElement).toBe(trigger);
-  expect(restore).toHaveBeenCalledWith({ left: 0, top: 175, behavior: 'instant' });
-  expect(page.innerHTML).toBe(original);
-  expect(document.querySelector('video')).toBeNull();
-  expect(start().muted).toBe(true);
-});
-
-it('starts on primary clicks and touch, preserving modified and keyboard links', () => {
-  const { tap, play, page } = setup();
-  const link = page.querySelector('a')!;
-  expect(tap(link, 0, '')).not.toHaveBeenCalled();
-  expect(tap(link, 1, 'mouse', true)).not.toHaveBeenCalled();
-  page.click();
-  expect(play).not.toHaveBeenCalled();
-  for (const target of [link, page, document.body, page.querySelector('h1')!]) {
-    expect(tap(target, 0, 'touch')).toHaveBeenCalledOnce();
-    document.querySelector<HTMLElement>('#tide-film')!.click();
-    expect(document.querySelector('video')).toBeNull();
-  }
-  expect(tap(link)).toHaveBeenCalledOnce();
-  expect(play).toHaveBeenCalledTimes(5);
-});
-
-it('uses submitted frame timestamps and leaves the middle to the native player', async () => {
-  const { start, world, buildWorld } = setup();
-  await vi.advanceTimersByTimeAsync(30);
-  expect(world.prepare).toHaveBeenCalledOnce();
-  const video = buildWorld.mock.calls[0]![1];
   let pending: VideoFrameRequestCallback | undefined;
-  video.requestVideoFrameCallback = (fn) => {
-    pending = fn;
-    return 1;
+  let frames = 0;
+  video.requestVideoFrameCallback = (callback) => {
+    pending = callback;
+    return ++frames;
   };
   video.cancelVideoFrameCallback = () => {
     pending = undefined;
   };
-  expect(start()).toBe(video);
-  video.dispatchEvent(new Event('playing'));
-  function present(mediaTime: number, presentedFrames: number) {
-    const fn = pending!;
+  function present(time: number) {
+    const callback = pending!;
     pending = undefined;
-    fn(0, { mediaTime, presentedFrames } as VideoFrameCallbackMetadata);
+    video.currentTime = time;
+    callback(0, { mediaTime: time, presentedFrames: frames } as VideoFrameCallbackMetadata);
   }
-  present(INTRO / 2, 1);
-  expect(world.draw).toHaveBeenCalledWith(0.5, false, false);
-  expect(video.currentTime).toBe(0);
-  present(10, 2);
-  expect(pending).toBeUndefined();
-  expect(video.style.opacity).toBe('1');
-  expect(document.querySelector('canvas')?.hidden).toBe(true);
-  video.currentTime = LENGTH - SETTLE - INTRO / 2;
-  video.dispatchEvent(new Event('timeupdate'));
-  expect(world.draw).toHaveBeenLastCalledWith(expect.closeTo(0.5), true, false);
-  video.dispatchEvent(new Event('ended'));
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
-  expect(world.dispose).toHaveBeenCalledOnce();
+  unmount = mountFilm();
+  return { root, canvas, video, button, play, pause, ready, send, present, enter, exit, pending: () => !!pending };
+}
+
+it('automatically requests a single muted portrait film and reveals controls on playback', () => {
+  const { root, video, play, send, button } = setup({ portrait: true });
+  expect(play).toHaveBeenCalledOnce();
+  expect(video.muted).toBe(true);
+  expect(video.src).toMatch(/\/tall.mp4$/);
+  expect(root.dataset.state).toBe('loading');
+  expect(button('controls').hidden).toBe(true);
+  send('playing');
+  expect(root.dataset.state).toBe('playing');
+  expect(button('controls').hidden).toBe(false);
+  expect(button('fullscreen').hidden).toBe(true);
+  expect(video.style.clipPath).toContain('circle(7px');
+  vi.advanceTimersByTime(5000);
+  expect(root.hasAttribute('data-quiet')).toBe(true);
+  root.click();
+  expect(root.hasAttribute('data-quiet')).toBe(false);
+  expect(video.muted).toBe(false);
+  send('volumechange');
+  expect(button('sound').getAttribute('aria-label')).toBe('Mute');
+  press('m');
+  expect(video.muted).toBe(true);
+  button('sound').click();
+  expect(video.muted).toBe(false);
 });
 
-it('keeps one clock across rotation and retries a decode failure at the same position', () => {
-  const { start, play } = setup();
-  const video = start();
-  vi.spyOn(video, 'videoWidth', 'get').mockReturnValue(1920);
-  vi.spyOn(video, 'videoHeight', 'get').mockReturnValue(1080);
-  video.currentTime = 22;
+it('offers a user gesture if muted autoplay is blocked, without retrying the network', async () => {
+  const { video, play, button, root } = setup({ blocked: true });
+  await Promise.resolve();
+  expect(root.dataset.state).toBe('blocked');
+  expect(button('start').textContent).toBe('Play film');
+  expect(video.src).toMatch(/\/wide.mp4$/);
+  button('start').click();
+  expect(video.muted).toBe(false);
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(button('start').hidden).toBe(true);
+});
+
+it('shows a play button if autoplay stays pending with enough video buffered', () => {
+  const { root, button, play } = setup();
+  vi.advanceTimersByTime(18000);
+  expect(play).toHaveBeenCalledOnce();
+  expect(root.dataset.state).toBe('blocked');
+  expect(button('start').hidden).toBe(false);
+});
+
+it('uses the video clock at both edges, sleeps through the middle and releases on navigation', async () => {
+  const { video, canvas, send, present, pending } = setup();
+  await vi.dynamicImportSettled();
+  send('playing');
+  expect(canvas.hidden).toBe(false);
+  present(2.4);
+  expect(world.draw).toHaveBeenLastCalledWith(1280, 720, radius(0.5, 1280, 720), 0.5, false, false);
+  present(INTRO);
+  expect(canvas.hidden).toBe(true);
+  expect(pending()).toBe(false);
+  video.currentTime = LENGTH - OUTRO - 0.13;
+  vi.advanceTimersByTime((video.currentTime - INTRO) * 1000 + 1);
+  expect(pending()).toBe(true);
+  present(57);
+  expect(canvas.hidden).toBe(false);
+  expect(world.draw).toHaveBeenLastCalledWith(1280, 720, radius(phase(57), 1280, 720), phase(57), true, false);
+  window.dispatchEvent(new PageTransitionEvent('pagehide'));
+  expect(world.dispose).toHaveBeenCalledOnce();
+  expect(pending()).toBe(false);
+  expect(video.hasAttribute('src')).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+  unmount = undefined;
+});
+
+it('keeps the same decoder on rotation and chooses the new layout for replay', () => {
+  const { send, video, play, button, root } = setup({ saveData: true });
+  send('playing');
+  video.currentTime = 2;
   vi.stubGlobal('innerWidth', 390);
   vi.stubGlobal('innerHeight', 844);
   window.dispatchEvent(new Event('resize'));
-  expect(video.style.objectFit).toBe('contain');
-  expect(video.src).toMatch(/\/wide\.mp4$/);
-  expect(play).toHaveBeenCalledOnce();
-  Object.defineProperty(video, 'error', { value: { code: 3 } });
-  video.dispatchEvent(new Event('error'));
-  expect(video.src).toMatch(/\/lite-tall\.mp4$/);
-  expect(video.currentTime).toBe(22);
+  expect(video.src).toMatch(/\/lite.mp4$/);
+  expect(video.currentTime).toBe(2);
+  expect(video.style.clipPath).toContain(String(radius(phase(2), 390, 844)));
+  send('ended');
+  expect(root.dataset.state).toBe('ended');
+  expect(button('start').textContent).toBe('Replay');
+  button('start').click();
+  expect(video.src).toMatch(/\/lite-tall.mp4$/);
+  expect(video.currentTime).toBe(0);
   expect(play).toHaveBeenCalledTimes(2);
-  video.dispatchEvent(new Event('error'));
-  expect(document.querySelector('video')).toBeNull();
-  expect(start().src).toMatch(/\/tall\.mp4$/);
 });
 
-it('respects reduced motion and recovers from blocked audio by user gesture', async () => {
-  const { page, start, play, world } = setup({ reduced: true });
-  play.mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'));
-  await vi.advanceTimersByTimeAsync(100);
-  const video = start();
-  await Promise.resolve();
-  expect(video.muted).toBe(true);
-  expect(play).toHaveBeenCalledTimes(2);
-  const sound = document.querySelector<HTMLButtonElement>('#tide-film button')!;
-  expect(sound.hidden).toBe(false);
-  sound.click();
-  expect(video.muted).toBe(false);
-  video.currentTime = 1;
-  video.dispatchEvent(new Event('playing'));
-  expect(page.style.transform).toBe('');
+it('uses a fade instead of zooming for reduced motion', async () => {
+  const { video, canvas, send, present } = setup({ reduced: true });
+  await vi.dynamicImportSettled();
+  send('playing');
+  present(0.48);
+  expect(Number(video.style.opacity)).toBeCloseTo(0.5);
   expect(video.style.clipPath).toBe('');
+  expect(canvas.hidden).toBe(true);
   expect(world.prepare).not.toHaveBeenCalled();
-  video.dispatchEvent(new Event('ended'));
-  expect(document.documentElement.hasAttribute('data-tide-film')).toBe(false);
 });
 
-it('backs off to the smaller file on a stall and unlocks the CV if it also fails', () => {
-  const { ready, start, page } = setup();
-  ready.mockReturnValue(1);
-  const video = start();
-  vi.advanceTimersByTime(18000);
-  expect(video.src).toMatch(/\/lite\.mp4$/);
-  vi.advanceTimersByTime(18000);
-  expect(page.inert).toBe(false);
-  expect(document.querySelector('video')).toBeNull();
-});
-
-it('skips metadata preload for data saver and recovers from a failed GPU warmup', async () => {
-  const { trigger, start, world } = setup({ saveData: true });
-  const setSource = vi.spyOn(HTMLMediaElement.prototype, 'src', 'set');
-  world.prepare.mockRejectedValueOnce(new Error('GPU unavailable'));
-  await vi.advanceTimersByTimeAsync(30);
-  trigger.focus();
-  expect(setSource).not.toHaveBeenCalled();
+it('falls back to the same circular opening on GPU failure', async () => {
+  const { video, canvas, send, present } = setup();
+  await vi.dynamicImportSettled();
+  send('playing');
+  world.draw.mockReturnValueOnce(false);
+  present(1.2);
+  expect(canvas.hidden).toBe(true);
+  expect(video.style.clipPath).toContain(String(radius(phase(1.2), 1280, 720)));
+  present(INTRO);
+  expect(video.style.clipPath).toBe('');
   expect(world.dispose).toHaveBeenCalledOnce();
-  const video = start();
-  expect(video.src).toMatch(/\/lite\.mp4$/);
-  video.currentTime = 3;
-  video.dispatchEvent(new Event('playing'));
+});
+
+it('pauses in a background tab and respects a manual pause on return', () => {
+  const { send, root, play, pause, button } = setup();
+  const hidden = vi.spyOn(document, 'hidden', 'get');
+  const visibility = (value: boolean) => {
+    hidden.mockReturnValue(value);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  send('playing');
+  visibility(true);
+  expect(pause).toHaveBeenCalledOnce();
+  visibility(false);
+  expect(play).toHaveBeenCalledTimes(2);
+  send('playing');
+  press(' ');
+  expect(button('play').getAttribute('aria-label')).toBe('Play');
+  visibility(true);
+  visibility(false);
+  expect(play).toHaveBeenCalledTimes(2);
+  button('play').click();
+  expect(play).toHaveBeenCalledTimes(3);
+  send('playing');
+  press('Escape');
+  expect(root.dataset.state).toBe('paused');
+});
+
+it('tries the lighter movie once at the current position and offers retry on a second stall', () => {
+  const { ready, send, video, root, button, play } = setup({ portrait: true });
+  send('playing');
+  video.currentTime = 11;
+  ready.mockReturnValue(1);
+  send('waiting');
+  expect(root.dataset.state).toBe('buffering');
+  vi.advanceTimersByTime(18000);
+  expect(video.src).toMatch(/\/lite-tall.mp4$/);
+  expect(video.currentTime).toBe(11);
+  vi.advanceTimersByTime(18000);
+  expect(root.dataset.state).toBe('error');
+  expect(button('start').textContent).toBe('Try again');
+  button('start').click();
+  expect(video.currentTime).toBe(0);
+  expect(play).toHaveBeenCalledTimes(3);
+});
+
+it('enters iPhone video fullscreen only on request and restores the transition on exit', () => {
+  const { video, button, send, enter, exit } = setup({ native: true });
+  send('playing');
+  expect(enter).not.toHaveBeenCalled();
+  button('fullscreen').click();
+  expect(enter).toHaveBeenCalledOnce();
+  send('webkitbeginfullscreen');
+  expect(video.style.clipPath).toBe('');
+  expect(button('fullscreen').getAttribute('aria-label')).toBe('Exit fullscreen');
+  press('f');
+  expect(exit).toHaveBeenCalledOnce();
+  send('webkitendfullscreen');
   expect(video.style.clipPath).toContain('circle');
 });
 
-it('resumes on visibility changes only if playback was running', () => {
-  const { start, play, pause } = setup();
-  const hidden = vi.spyOn(document, 'hidden', 'get');
-  start();
-  for (const expected of [2, 2]) {
-    hidden.mockReturnValue(true);
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(pause).toHaveBeenCalled();
-    hidden.mockReturnValue(false);
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(play).toHaveBeenCalledTimes(expected);
-    press(' ');
-  }
+it('uses the whole player for standard fullscreen', () => {
+  const { root, button, send, enter, exit } = setup({ standard: true });
+  send('playing');
+  press('F');
+  expect(enter).toHaveBeenCalledOnce();
+  Object.assign(document, { fullscreenElement: root });
+  document.dispatchEvent(new Event('fullscreenchange'));
+  expect(button('fullscreen').getAttribute('aria-label')).toBe('Exit fullscreen');
+  button('fullscreen').click();
+  expect(exit).toHaveBeenCalledOnce();
 });

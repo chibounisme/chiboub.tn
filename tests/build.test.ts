@@ -137,8 +137,15 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
       'text/html',
     );
     expect(orbit.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain('noindex');
-    expect(orbit.querySelector('article header h1')?.textContent).toBe('Mohamed Chiboub');
-    expect(orbit.querySelectorAll('link[rel="stylesheet"]')).toHaveLength(2);
+    expect(orbit.querySelector('article, nav')).toBeNull();
+    expect(orbit.querySelector('h1')?.textContent).toBe('Reverse Tide');
+    expect(orbit.querySelector('video[autoplay][muted][playsinline]')).not.toBeNull();
+    const styles = orbit.querySelectorAll('link[rel="stylesheet"]');
+    expect(styles).toHaveLength(1);
+    const filmCss = await readFile(join(root, 'dist', styles[0]!.getAttribute('href')!), 'utf8');
+    expect(filmCss).toContain('100dvh');
+    expect(filmCss).toContain('object-fit:cover');
+    expect(filmCss).toContain('env(safe-area-inset-top');
     expect(orbit.scripts).toHaveLength(1);
     const script = orbit.scripts[0]!;
     expect(script.type).toBe('module');

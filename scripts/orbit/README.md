@@ -1,10 +1,10 @@
 # Reverse Tide
 
-Open `/orbit/` and click or tap anywhere on the CV to start the one-minute film. Space starts or pauses playback, M toggles sound, and Escape or a tap returns to the page. The film contains sustained motion and brief lightning. Reduced motion replaces the zoom with a fade.
+The unlisted `/orbit/` page starts a one-minute film muted and inline. Tap the picture to turn on sound. Space pauses or resumes, M toggles sound and F enters fullscreen on supported devices. If autoplay is blocked, select **Play film**. The film contains sustained motion and brief lightning.
 
-The opening and closing shots use the positions of letters on the current page. Three.js renders the transition while the video clock drives both picture and score. The middle plays directly in the video element.
+The loading light opens into the first shot and returns at the end. Three.js follows the video clock for the first and last 4.8 seconds. The video plays directly between them. Without WebGL the same light opens as a circular reveal. Reduced motion replaces the zoom with a fade.
 
-Each MP4 contains the ocean flight and the same stereo mix. Keep the first 6.72 seconds and final 7.12 seconds aligned with the page animation. The browser selects one orientation and resolution at a time.
+Each MP4 contains the ocean flight and the same stereo mix. Playback selects one orientation and resolution at a time. Rotating the device keeps the current stream and crops it to the viewport. Replay selects the new orientation.
 
 | Files | Picture | Frame rate |
 | --- | --- | --- |
