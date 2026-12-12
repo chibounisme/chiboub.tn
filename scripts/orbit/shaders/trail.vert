@@ -1,24 +1,43 @@
 in vec3 position;
 uniform float focal,trailLength;
+uniform vec3 guide;
 out vec4 light;
 void main() {
+    bool core=gl_VertexID==0;
     float birth=.48+4.83*float(gl_VertexID)/trailLength;
-    float age=t-birth;
+    float age=core?0.:t-birth;
     light=vec4(0.);
     gl_PointSize=1.;
     gl_Position=vec4(2.,2.,2.,1.);
-    if(age<0.||age>.61) return;
-    float head=sm(.028,0.,age);
-    float fade=sm(.61,.0,age)*sm(5.52,5.17,t);
-    float k=mod(float(gl_VertexID),3.);
-    float a=birth*16.+sin(birth*8.)+k*PI;
-    vec3 p=position;
-    if(k>.5) p.xy+=vec2(sin(a),cos(a))*(.31+.19*sin(3.45*birth))*sm(.0,.18,age);
+    if(age<0. || age>.68) return;
+    vec3 p=guide;
+    float size=1.98;
+    vec3 hue=vec3(1.,.59,.27)*8.;
+    if(!core){
+        ivec2 cell=ivec2(gl_VertexID%256,gl_VertexID/256);
+        vec2 seed=texelFetch(noiseField,cell,0).rg;
+        vec2 jitter=texelFetch(noiseField,cell+ivec2(0,57),0).rg;
+        float twist=17.*birth+5.*age+.83*sin(14.*birth);
+        vec2 plume=vec2(cos(twist),sin(twist));
+        vec2 scatter=vec2(cos(6.28*seed.x),sin(6.28*seed.x));
+        float spread=.31+4.1*sq(seed.y);
+        p=position;
+        p.xy+=age*(plume*.92+scatter*spread);
+        p.y-=1.72*age*age;
+        p.z+=age*(2.31+4.2*jitter.x);
+        float fade=sm(.74,.94,birth)*sm(.32+.36*jitter.x,0.,age);
+        float blue=sm(.84,.98,seed.y);
+        hue=mix(vec3(1.,.39,.094),vec3(.18,.67,1.),blue);
+        float spark=sm(.76,.98,jitter.y);
+        size=mix(.36,.093,spark)*(.61+.6*jitter.x);
+        hue*=fade*(.118+2.83*spark)*(.63+.47*sin(seed.x*31.+age*23.));
+    }
     vec4 clip=vp*vec4(p,1.);
     if (clip.w<.5) return;
     gl_Position=clip;
-    float size=(.27+head*1.28)*focal/clip.w;
-    gl_PointSize=clamp(size,1.8,136.);
-    vec3 hue=mix(vec3(1.,.4,.061),vec3(.06,.59,1.),.66*step(1.5,k));
-    light=vec4(hue*(.53+1.7*head)*fade*min(1.,size*.47),head);
+    float radius=size*focal/clip.w;
+    float blur=sm(7.,1.,clip.w)*(core?0.:1.);
+    gl_PointSize=clamp(radius+blur*23.,2.,175.);
+    hue*=sm(5.52,5.17,t)*sm(.7,3.9,clip.w)*min(1.,radius*.44);
+    light=vec4(hue,core?1.:-blur);
 }

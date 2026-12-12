@@ -8,27 +8,36 @@ mat2 rotateWing(float a) {
     return mat2(c,-s,s,c);
 }
 
+vec2 displacementAndSpeed(float time, float duration) {
+    float p=sat(time/duration);
+    return vec2(p*p*(3.-2.*p),6.*p*(1.-p)/duration);
+}
+
 void main() {
     float part=_plume.w;
     vec3 p=position, n=normal;
     vec4 origin=start;
     float dt=t-flight.w;
-    float u=t-23.8-start.x*.37;
-    float phase=flight.x+dt*18.;
+    float phase=flight.x+dt*18.+float(gl_InstanceID)*2.38;
     vec3 velocity=flight.xyz;
     float amplitude;
     if(part>2.5) {
-        float split=sm(.02,1.92,u);
-        float closing=sm(2.5,5.2,u);
-        float spread=start.y>0.? 2.19*split-1.42*closing:-1.91*split-1.31*sm(24.72,26.41,t-start.x*.12)+1.19*closing;
+        float u=t-23.8-start.x*.37;
+        vec2 split=displacementAndSpeed(u-.02,1.9);
+        vec2 closing=displacementAndSpeed(u-2.5,2.7);
+        vec2 spread=start.y>0.? 2.19*split-1.42*closing
+            :-1.91*split-1.31*displacementAndSpeed(t-start.x*.12-24.72,1.69)+1.19*closing;
         float turn=1.26*u+.4;
-        origin.xyz=vec3(14.16-2.47*u+.22*sin(turn),-4.01+start.y+spread+.26*sin(turn),-6.75+start.z+1.24*sin(.66*u+.04));
-        velocity=vec3(-2.47,.36*cos(turn),.818*cos(.66*u+.04));
+        float drift=u*2.17+flight.x;
+        origin.xyz=vec3(14.16-2.47*u+.22*sin(turn),-4.01+start.y+spread.x+.26*sin(turn)+.172*sin(drift),
+            -6.75+start.z+1.24*sin(.66*u+.04)+.15*cos(1.53*drift));
+        velocity=vec3(-2.47+.277*cos(turn),.328*cos(turn)+spread.y+.373*cos(drift),
+            .818*cos(.66*u+.04)-.498*sin(1.53*drift));
         phase=18.81*t+flight.x;
         amplitude=.032;
     }else{
         origin.xyz+=dt*velocity+vec3(.46*sin(phase*.115),.38*cos(phase*.19),.81*cos(phase*.11));
-        amplitude=.024+.49*sm(-.14,.80,sin(phase*.17));
+        amplitude=.032+.51*sm(-.14,.80,sin(phase*.17));
     }
     vec3 ahead=normalize(velocity);
     vec3 side=normalize(cross(ahead,vec3(0,1,0)));

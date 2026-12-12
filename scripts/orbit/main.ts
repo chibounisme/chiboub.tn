@@ -27,7 +27,9 @@ export function mountOrbit() {
   let previous = 0;
   let sample = 0;
   let frames = 0;
-  let budget = mobile ? 850000 : 1800000;
+  const limit = mobile ? 1200000 : 3686400;
+  let budget = mobile ? 850000 : 2073600;
+  let fast = 0;
   let x = 0;
   let y = 0;
   let targetX = 0;
@@ -49,7 +51,8 @@ export function mountOrbit() {
     start.hidden = !action;
     start.textContent = action;
     controls.hidden = next === 'loading' || !!action;
-    play.setAttribute('aria-label', next === 'paused' ? 'Play' : 'Pause');
+    if (next === 'ended') play.setAttribute('aria-label', 'Replay');
+    else play.setAttribute('aria-label', next === 'paused' ? 'Play' : 'Pause');
     reveal();
   }
 
@@ -66,7 +69,7 @@ export function mountOrbit() {
   function resume() {
     if (!world || document.hidden || !wanted) return;
     previous = sample = performance.now();
-    frames = 0;
+    fast = frames = 0;
     clock.play(true);
     state('playing');
     queue();
@@ -75,24 +78,30 @@ export function mountOrbit() {
   function draw(now: number) {
     frame = 0;
     if (!world || document.hidden) return;
-    const seconds = Math.min(clock.time(), LENGTH);
+    const seconds = clock.time();
     const elapsed = Math.max(0, now - previous);
     previous = now;
     const smoothing = 1 - Math.exp(-elapsed / 160);
     x += (targetX - x) * smoothing;
     y += (targetY - y) * smoothing;
     if (wanted && ++frames >= 36) {
-      if (now - sample > 900) budget = Math.max(320000, Math.floor(budget * 0.73));
+      const duration = now - sample;
+      fast = duration < 660 ? fast + 1 : 0;
+      if (duration > 900) budget = Math.max(320000, Math.floor(canvas.width * canvas.height * 0.73));
+      if (fast === 4) {
+        budget = Math.min(limit, Math.ceil(budget * 1.25));
+        fast = 0;
+      }
       frames = 0;
       sample = now;
     }
     const width = root.clientWidth;
     const height = root.clientHeight;
     if (width && height) world.draw(width, height, seconds, x, y, budget, reduced);
-    if (seconds >= LENGTH) {
+    if (wanted && seconds === LENGTH) {
       wanted = false;
       stop();
-      state('ended', '', 'Replay');
+      state('ended');
     } else if (wanted || Math.abs(targetX - x) + Math.abs(targetY - y) > 0.001) queue();
   }
 
@@ -108,7 +117,7 @@ export function mountOrbit() {
       world = scene;
       draw(performance.now());
       if (wanted) resume();
-      else state('paused');
+      else state(clock.time() === LENGTH ? 'ended' : 'paused');
     } catch {
       if (signal.aborted || id !== attempt) return;
       world?.dispose();
@@ -122,7 +131,7 @@ export function mountOrbit() {
       if (!start.hidden) void load();
       return;
     }
-    if (root.dataset.state === 'ended') {
+    if (!wanted && clock.time() === LENGTH) {
       clock.play(false, 0);
       x = y = targetX = targetY = 0;
     }
@@ -130,7 +139,7 @@ export function mountOrbit() {
     if (wanted) resume();
     else {
       stop();
-      state('paused');
+      state(clock.time() === LENGTH ? 'ended' : 'paused');
     }
   }
 
@@ -173,10 +182,10 @@ export function mountOrbit() {
 
   function look(event: PointerEvent) {
     reveal();
-    if (reduced || controls.hidden || (!touch && event.pointerType !== 'mouse')) return;
+    if (touch && Math.hypot(event.clientX - touch.clientX, event.clientY - touch.clientY) > 6) dragged = true;
+    if (reduced || controls.hidden || root.dataset.state === 'ended' || (!touch && event.pointerType !== 'mouse')) return;
     const dx = event.clientX - (touch?.clientX ?? root.clientWidth / 2);
     const dy = event.clientY - (touch?.clientY ?? root.clientHeight / 2);
-    if (touch && Math.hypot(dx, dy) > 6) dragged = true;
     targetX = Math.max(-1, Math.min(1, 2 * dx / root.clientWidth));
     targetY = Math.max(-1, Math.min(1, -2 * dy / root.clientHeight));
     queue();
@@ -184,6 +193,7 @@ export function mountOrbit() {
 
   function center() {
     touch = undefined;
+    if (root.dataset.state === 'ended') return;
     targetX = targetY = 0;
     queue();
   }
@@ -219,7 +229,8 @@ export function mountOrbit() {
     if (touch) center();
   }, { signal });
   canvas.addEventListener('click', () => {
-    if (!controls.hidden && !audible && !dragged) toggleSound();
+    if (root.dataset.state === 'ended' && !dragged) togglePlayback();
+    else if (!controls.hidden && !audible && !dragged) toggleSound();
     else reveal();
   }, { signal });
   root.addEventListener('focusin', reveal, { signal });

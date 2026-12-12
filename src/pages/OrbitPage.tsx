@@ -14,7 +14,7 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
         <meta name="color-scheme" content="dark" />
         <meta name="robots" content="noindex,nofollow" />
         <title>Reverse Tide</title>
-        <meta name="description" content="A real-time 3D flight over an ocean that rises into the sky." />
+        <meta name="description" content="A one-minute flight from a solar eclipse to an ocean that rises into the sky." />
         <link rel="canonical" href={url} />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="stylesheet" href={css} />
@@ -24,18 +24,10 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
         <main id="orbit" data-state="loading" aria-label="Reverse Tide">
           <canvas
             role="img"
-            aria-label="A 3D flight through cliffs, past a ringed planet and underwater with a humpback whale. Drag to look around. Contains motion and lightning."
+            aria-label="An eclipse opens onto a flight through sea cliffs and underwater with a humpback whale. Drag to look around. Tap for sound or to replay after the flight ends. Contains motion and lightning."
           />
           <div id="curtain">
-            <div id="beacon" aria-hidden="true">
-              <svg viewBox="-80 -80 160 160" fill="none">
-                <circle r="41" stroke="currentColor" strokeOpacity=".26" />
-                <ellipse rx="72" ry="19" transform="rotate(-28)" stroke="currentColor" />
-                <ellipse rx="53" ry="26" transform="rotate(54)" stroke="#92e5ff" strokeOpacity=".52" />
-                <circle r="2.5" cx="63.57" cy="-33.8" fill="currentColor" />
-                <circle r="2" cx="-31.15" cy="-42.88" fill="#a1edff" />
-              </svg>
-            </div>
+            <div id="beacon" aria-hidden="true" />
             <div id="caption">
               <h1>Reverse Tide</h1>
               <p id="status" role="status">Loading</p>
@@ -48,6 +40,7 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
                 <path className="pause-icon" d="M8 5v14M16 5v14" strokeWidth="3" />
                 <path className="play-icon" d="m6 4 13 8-13 8Z" fill="currentColor" stroke="none" />
               </svg>
+              <span>Replay</span>
             </button>
             <button type="button" id="sound" aria-label="Unmute" aria-keyshortcuts="M">
               <svg viewBox="0 0 24 24" aria-hidden="true">

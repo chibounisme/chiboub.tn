@@ -168,10 +168,17 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
     const bytes = await readFile(join(root, 'dist/assets', model!));
     expect(bytes.toString('ascii', 0, 4)).toBe('glTF');
     const gltf = bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12));
-    expect(JSON.parse(gltf)).toMatchObject({
+    const modelData = JSON.parse(gltf) as {
+      nodes: { name: string; mesh?: number; extras?: { swarm?: number[][]; instances?: number[][] } }[];
+    };
+    expect(modelData).toMatchObject({
       skins: [{ joints: { length: 17 } }],
       animations: [{ name: 'Breach' }],
     });
+    const part = (name: string) => modelData.nodes.find((node) => node.name === name);
+    expect(part('Eclipse')?.mesh).toBeTypeOf('number');
+    expect(part('Sky')?.extras?.swarm?.at(-1)).toHaveLength(8);
+    expect(part('Fir')?.extras?.instances?.[0]).toHaveLength(9);
     expect(gltf).not.toMatch(/"uri"\s*:/);
     for (const name of assets.filter((name) => name.endsWith('.css'))) {
       const css = await readFile(join(root, 'dist/assets', name), 'utf8');
