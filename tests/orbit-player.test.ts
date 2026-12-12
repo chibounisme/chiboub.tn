@@ -1,16 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mountFilm } from '../scripts/orbit/main.ts';
-import { INTRO, LENGTH, OUTRO, phase, radius } from '../scripts/orbit/motion.ts';
+import { mountOrbit } from '../scripts/orbit/main.ts';
+import type { createWorld } from '../scripts/orbit/world.ts';
 import { renderPage } from '../src/render.tsx';
 
-const world = vi.hoisted(() => ({
-  prepare: vi.fn().mockResolvedValue(undefined),
-  draw: vi.fn(() => true),
-  dispose: vi.fn(),
-}));
-vi.mock('../scripts/orbit/world.ts', () => ({ createWorld: () => world }));
+type World = NonNullable<Awaited<ReturnType<typeof createWorld>>>;
+const world = vi.hoisted(() => ({ draw: vi.fn<World['draw']>(), dispose: vi.fn() }));
+const create = vi.hoisted(() => vi.fn().mockResolvedValue(world));
+vi.mock('../scripts/orbit/world.ts', () => ({ createWorld: create }));
 
-let unmount: ReturnType<typeof mountFilm>;
+let unmount: ReturnType<typeof mountOrbit>;
 afterEach(() => {
   unmount?.();
   unmount = undefined;
@@ -22,239 +20,225 @@ function press(key: string) {
   window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
 }
 
-function setup({ portrait = false, reduced = false, saveData = false, blocked = false, native = false, standard = false } = {}) {
+async function setup({ mobile = false, reduced = false, fullscreen = false } = {}) {
   vi.useFakeTimers();
-  vi.stubGlobal('matchMedia', (query: string) => Object.assign(new EventTarget(), {
-    matches: query.includes('reduced-motion') && reduced,
-  }));
-  vi.stubGlobal('navigator', { connection: { saveData } });
-  vi.stubGlobal('innerWidth', portrait ? 390 : 1280);
-  vi.stubGlobal('innerHeight', portrait ? 844 : 720);
+  const viewport = new EventTarget();
+  let resize: () => void;
+  const disconnect = vi.fn();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback; }
+    observe() {}
+    disconnect = disconnect;
+  });
+  vi.stubGlobal('visualViewport', viewport);
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced-motion') ? reduced : mobile }));
   const { html } = renderPage('/orbit/', { css: '/site.css', orbit: { script: '/main.js', css: '/orbit.css' } });
   document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
   const root = document.getElementById('orbit')!;
-  const video = root.querySelector('video')!;
   const canvas = root.querySelector('canvas')!;
   const button = (id: string) => root.querySelector<HTMLButtonElement>('#' + id)!;
-
-  const media = HTMLMediaElement.prototype;
-  const paused = vi.spyOn(media, 'paused', 'get').mockReturnValue(true);
-  const ready = vi.spyOn(media, 'readyState', 'get').mockReturnValue(4);
-  vi.spyOn(media, 'duration', 'get').mockReturnValue(LENGTH);
-  vi.spyOn(media, 'load').mockImplementation(() => {});
-  const play = vi.spyOn(media, 'play').mockImplementation(() => {
-    paused.mockReturnValue(false);
-    return Promise.resolve();
-  });
-  if (blocked) play.mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'));
-  const pause = vi.spyOn(media, 'pause').mockImplementation(() => {
-    paused.mockReturnValue(true);
-  });
-  const send = (type: string) => video.dispatchEvent(new Event(type));
-  const enter = vi.fn();
-  const exit = vi.fn();
-  if (native) Object.assign(video, { webkitEnterFullscreen: enter, webkitExitFullscreen: exit });
-  if (standard) {
+  const size = { width: mobile ? 390 : 1280, height: mobile ? 844 : 720 };
+  vi.spyOn(root, 'clientWidth', 'get').mockImplementation(() => size.width);
+  vi.spyOn(root, 'clientHeight', 'get').mockImplementation(() => size.height);
+  const enter = vi.fn().mockResolvedValue(undefined);
+  const exit = vi.fn().mockResolvedValue(undefined);
+  if (fullscreen) {
     Object.assign(document, { fullscreenEnabled: true, exitFullscreen: exit });
     Object.assign(root, { requestFullscreen: enter });
   }
-  let pending: VideoFrameRequestCallback | undefined;
-  let frames = 0;
-  video.requestVideoFrameCallback = (callback) => {
-    pending = callback;
-    return ++frames;
-  };
-  video.cancelVideoFrameCallback = () => {
-    pending = undefined;
-  };
-  function present(time: number) {
-    const callback = pending!;
-    pending = undefined;
-    video.currentTime = time;
-    callback(0, { mediaTime: time, presentedFrames: frames } as VideoFrameCallbackMetadata);
+  let frame: FrameRequestCallback | undefined;
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.stubGlobal('requestAnimationFrame', (next: FrameRequestCallback) => {
+    frame = next;
+    return 1;
+  });
+  vi.stubGlobal('cancelAnimationFrame', () => {
+    frame = undefined;
+  });
+  function tick(seconds: number) {
+    now += seconds * 1000;
+    const draw = frame;
+    frame = undefined;
+    draw?.(now);
   }
-  unmount = mountFilm();
-  return { root, canvas, video, button, play, pause, ready, send, present, enter, exit, pending: () => !!pending };
+  unmount = mountOrbit();
+  expect(root.dataset.state).toBe('loading');
+  await vi.dynamicImportSettled();
+  return { root, canvas, button, tick, size, viewport, resize: () => resize(), disconnect, enter, exit };
 }
 
-it('automatically requests a single muted portrait film and reveals controls on playback', () => {
-  const { root, video, play, send, button } = setup({ portrait: true });
-  expect(play).toHaveBeenCalledOnce();
-  expect(video.muted).toBe(true);
-  expect(video.src).toMatch(/\/tall.mp4$/);
-  expect(root.dataset.state).toBe('loading');
-  expect(button('controls').hidden).toBe(true);
-  send('playing');
+it('starts automatically and keeps drawing the world throughout the flight and replay', async () => {
+  const { root, canvas, button, tick } = await setup({ mobile: true });
+  expect(create).toHaveBeenCalledWith(canvas, expect.any(AbortSignal), true);
+  expect(root.querySelector('video')).toBeNull();
   expect(root.dataset.state).toBe('playing');
-  expect(button('controls').hidden).toBe(false);
+  expect(button('sound').ariaLabel).toBe('Unmute');
   expect(button('fullscreen').hidden).toBe(true);
-  expect(video.style.clipPath).toContain('circle(7px');
-  vi.advanceTimersByTime(5000);
-  expect(root.hasAttribute('data-quiet')).toBe(true);
-  root.click();
-  expect(root.hasAttribute('data-quiet')).toBe(false);
-  expect(video.muted).toBe(false);
-  send('volumechange');
-  expect(button('sound').getAttribute('aria-label')).toBe('Mute');
-  press('m');
-  expect(video.muted).toBe(true);
-  button('sound').click();
-  expect(video.muted).toBe(false);
-});
-
-it('offers a user gesture if muted autoplay is blocked, without retrying the network', async () => {
-  const { video, play, button, root } = setup({ blocked: true });
-  await Promise.resolve();
-  expect(root.dataset.state).toBe('blocked');
-  expect(button('start').textContent).toBe('Play film');
-  expect(video.src).toMatch(/\/wide.mp4$/);
-  button('start').click();
-  expect(video.muted).toBe(false);
-  expect(play).toHaveBeenCalledTimes(2);
-  expect(button('start').hidden).toBe(true);
-});
-
-it('shows a play button if autoplay stays pending with enough video buffered', () => {
-  const { root, button, play } = setup();
-  vi.advanceTimersByTime(18000);
-  expect(play).toHaveBeenCalledOnce();
-  expect(root.dataset.state).toBe('blocked');
-  expect(button('start').hidden).toBe(false);
-});
-
-it('uses the video clock at both edges, sleeps through the middle and releases on navigation', async () => {
-  const { video, canvas, send, present, pending } = setup();
-  await vi.dynamicImportSettled();
-  send('playing');
-  expect(canvas.hidden).toBe(false);
-  present(2.4);
-  expect(world.draw).toHaveBeenLastCalledWith(1280, 720, radius(0.5, 1280, 720), 0.5, false, false);
-  present(INTRO);
-  expect(canvas.hidden).toBe(true);
-  expect(pending()).toBe(false);
-  video.currentTime = LENGTH - OUTRO - 0.13;
-  vi.advanceTimersByTime((video.currentTime - INTRO) * 1000 + 1);
-  expect(pending()).toBe(true);
-  present(57);
-  expect(canvas.hidden).toBe(false);
-  expect(world.draw).toHaveBeenLastCalledWith(1280, 720, radius(phase(57), 1280, 720), phase(57), true, false);
-  window.dispatchEvent(new PageTransitionEvent('pagehide'));
-  expect(world.dispose).toHaveBeenCalledOnce();
-  expect(pending()).toBe(false);
-  expect(video.hasAttribute('src')).toBe(false);
-  expect(vi.getTimerCount()).toBe(0);
-  unmount = undefined;
-});
-
-it('keeps the same decoder on rotation and chooses the new layout for replay', () => {
-  const { send, video, play, button, root } = setup({ saveData: true });
-  send('playing');
-  video.currentTime = 2;
-  vi.stubGlobal('innerWidth', 390);
-  vi.stubGlobal('innerHeight', 844);
-  window.dispatchEvent(new Event('resize'));
-  expect(video.src).toMatch(/\/lite.mp4$/);
-  expect(video.currentTime).toBe(2);
-  expect(video.style.clipPath).toContain(String(radius(phase(2), 390, 844)));
-  send('ended');
+  expect(world.draw).toHaveBeenCalledWith(390, 844, 0, 0, 0, expect.any(Number), false);
+  tick(10);
+  tick(24.2);
+  tick(17.8);
+  tick(8);
+  expect(world.draw.mock.calls.map((call) => call[2])).toEqual([0, 10, 34.2, 52, 60]);
   expect(root.dataset.state).toBe('ended');
   expect(button('start').textContent).toBe('Replay');
   button('start').click();
-  expect(video.src).toMatch(/\/lite-tall.mp4$/);
-  expect(video.currentTime).toBe(0);
-  expect(play).toHaveBeenCalledTimes(2);
+  tick(1);
+  expect(world.draw.mock.lastCall?.[2]).toBe(1);
+  expect(create).toHaveBeenCalledTimes(1);
 });
 
-it('uses a fade instead of zooming for reduced motion', async () => {
-  const { video, canvas, send, present } = setup({ reduced: true });
-  await vi.dynamicImportSettled();
-  send('playing');
-  present(0.48);
-  expect(Number(video.style.opacity)).toBeCloseTo(0.5);
-  expect(video.style.clipPath).toBe('');
-  expect(canvas.hidden).toBe(true);
-  expect(world.prepare).not.toHaveBeenCalled();
-});
-
-it('falls back to the same circular opening on GPU failure', async () => {
-  const { video, canvas, send, present } = setup();
-  await vi.dynamicImportSettled();
-  send('playing');
-  world.draw.mockReturnValueOnce(false);
-  present(1.2);
-  expect(canvas.hidden).toBe(true);
-  expect(video.style.clipPath).toContain(String(radius(phase(1.2), 1280, 720)));
-  present(INTRO);
-  expect(video.style.clipPath).toBe('');
-  expect(world.dispose).toHaveBeenCalledOnce();
-});
-
-it('pauses in a background tab and respects a manual pause on return', () => {
-  const { send, root, play, pause, button } = setup();
-  const hidden = vi.spyOn(document, 'hidden', 'get');
-  const visibility = (value: boolean) => {
-    hidden.mockReturnValue(value);
-    document.dispatchEvent(new Event('visibilitychange'));
-  };
-  send('playing');
-  visibility(true);
-  expect(pause).toHaveBeenCalledOnce();
-  visibility(false);
-  expect(play).toHaveBeenCalledTimes(2);
-  send('playing');
+it('fits browser bar changes and rotation at the same time, even when paused', async () => {
+  const { root, size, tick, resize, viewport } = await setup({ mobile: true });
+  tick(23);
   press(' ');
-  expect(button('play').getAttribute('aria-label')).toBe('Play');
-  visibility(true);
-  visibility(false);
-  expect(play).toHaveBeenCalledTimes(2);
-  button('play').click();
-  expect(play).toHaveBeenCalledTimes(3);
-  send('playing');
-  press('Escape');
   expect(root.dataset.state).toBe('paused');
+  size.height = 664;
+  viewport.dispatchEvent(new Event('resize'));
+  tick(1);
+  expect(world.draw.mock.lastCall?.slice(0, 3)).toEqual([390, 664, 23]);
+  size.width = 844;
+  size.height = 390;
+  resize();
+  tick(4);
+  expect(world.draw.mock.lastCall?.slice(0, 3)).toEqual([844, 390, 23]);
+  press(' ');
+  tick(1);
+  expect(world.draw.mock.lastCall?.slice(0, 3)).toEqual([844, 390, 24]);
+  expect(create).toHaveBeenCalledTimes(1);
 });
 
-it('tries the lighter movie once at the current position and offers retry on a second stall', () => {
-  const { ready, send, video, root, button, play } = setup({ portrait: true });
-  send('playing');
-  video.currentTime = 11;
-  ready.mockReturnValue(1);
-  send('waiting');
-  expect(root.dataset.state).toBe('buffering');
-  vi.advanceTimersByTime(18000);
-  expect(video.src).toMatch(/\/lite-tall.mp4$/);
-  expect(video.currentTime).toBe(11);
-  vi.advanceTimersByTime(18000);
-  expect(root.dataset.state).toBe('error');
-  expect(button('start').textContent).toBe('Try again');
-  button('start').click();
-  expect(video.currentTime).toBe(0);
-  expect(play).toHaveBeenCalledTimes(3);
+it('suspends in the background, restores the context at the same point and cleans up on exit', async () => {
+  const { canvas, root, tick, disconnect } = await setup();
+  tick(12);
+  const hidden = vi.spyOn(document, 'hidden', 'get');
+  hidden.mockReturnValue(true);
+  document.dispatchEvent(new Event('visibilitychange'));
+  tick(20);
+  hidden.mockReturnValue(false);
+  document.dispatchEvent(new Event('visibilitychange'));
+  tick(1);
+  expect(world.draw.mock.lastCall?.[2]).toBe(13);
+  expect(canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))).toBe(false);
+  expect(root.dataset.state).toBe('loading');
+  tick(10);
+  canvas.dispatchEvent(new Event('webglcontextrestored'));
+  await vi.dynamicImportSettled();
+  tick(1);
+  expect(world.draw.mock.lastCall?.[2]).toBe(14);
+  window.dispatchEvent(new PageTransitionEvent('pagehide'));
+  expect(disconnect).toHaveBeenCalledOnce();
+  expect(world.dispose).toHaveBeenCalledTimes(2);
+  tick(1);
+  expect(world.draw.mock.lastCall?.[2]).toBe(14);
 });
 
-it('enters iPhone video fullscreen only on request and restores the transition on exit', () => {
-  const { video, button, send, enter, exit } = setup({ native: true });
-  send('playing');
-  expect(enter).not.toHaveBeenCalled();
-  button('fullscreen').click();
-  expect(enter).toHaveBeenCalledOnce();
-  send('webkitbeginfullscreen');
-  expect(video.style.clipPath).toBe('');
-  expect(button('fullscreen').getAttribute('aria-label')).toBe('Exit fullscreen');
+it('reacts to a touch drag without turning on audio and eases back to center', async () => {
+  const { canvas, button, tick } = await setup({ mobile: true });
+  const pointer = (type: string, clientX: number) => canvas.dispatchEvent(
+    new PointerEvent(type, { pointerType: 'touch', clientX, clientY: 300 }),
+  );
+  pointer('pointerdown', 20);
+  pointer('pointermove', 350);
+  tick(0.1);
+  const offset = world.draw.mock.lastCall?.[3];
+  expect(offset).toBeGreaterThan(0);
+  expect(offset).toBeLessThan(1);
+  pointer('pointerup', 350);
+  canvas.click();
+  expect(button('sound').ariaLabel).toBe('Unmute');
+  tick(1);
+  expect(world.draw.mock.lastCall?.[3]).toBeCloseTo(0);
+});
+
+it('supports fullscreen on the entire scene and honors reduced motion', async () => {
+  const { button, canvas, tick, enter, exit } = await setup({ fullscreen: true, reduced: true });
   press('f');
-  expect(exit).toHaveBeenCalledOnce();
-  send('webkitendfullscreen');
-  expect(video.style.clipPath).toContain('circle');
-});
-
-it('uses the whole player for standard fullscreen', () => {
-  const { root, button, send, enter, exit } = setup({ standard: true });
-  send('playing');
-  press('F');
   expect(enter).toHaveBeenCalledOnce();
-  Object.assign(document, { fullscreenElement: root });
+  Object.assign(document, { fullscreenElement: canvas.parentElement });
   document.dispatchEvent(new Event('fullscreenchange'));
-  expect(button('fullscreen').getAttribute('aria-label')).toBe('Exit fullscreen');
+  expect(button('fullscreen').ariaLabel).toBe('Exit fullscreen');
+  canvas.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: 12 }));
+  tick(1);
+  expect(world.draw).toHaveBeenLastCalledWith(1280, 720, 1, 0, 0, expect.any(Number), true);
   button('fullscreen').click();
   expect(exit).toHaveBeenCalledOnce();
+});
+
+it('offers a retry for missing WebGL or a failed model load', async () => {
+  create.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('offline'));
+  const { root, button } = await setup();
+  expect(root.dataset.state).toBe('error');
+  expect(root.textContent).toContain('WebGL 2');
+  button('start').click();
+  await vi.dynamicImportSettled();
+  expect(root.dataset.state).toBe('error');
+  button('start').click();
+  await vi.dynamicImportSettled();
+  expect(root.dataset.state).toBe('playing');
+});
+
+it('lowers the GPU budget after persistent slow frames without slowing the clock', async () => {
+  const { tick } = await setup();
+  const initial = world.draw.mock.calls[0]![5];
+  for (let i = 0; i < 36; i++) tick(1 / 30);
+  expect(world.draw.mock.lastCall?.[5]).toBeLessThan(initial);
+  expect(world.draw.mock.lastCall?.[2]).toBeCloseTo(1.2);
+});
+
+it('joins the score after decoding, follows audio time and resumes in sync after a call', async () => {
+  const source = { start: vi.fn(), connect: vi.fn(), disconnect: vi.fn(), stop: vi.fn() };
+  const audio = {
+    currentTime: 0,
+    state: 'running',
+    onstatechange: () => {},
+    resume: vi.fn().mockResolvedValue(undefined),
+    close: vi.fn(),
+    decodeAudioData: vi.fn().mockResolvedValue({ duration: 60 }),
+    createBufferSource: () => ({ ...source, context: audio }),
+  };
+  vi.stubGlobal('AudioContext', class {
+    constructor() { return audio; }
+  });
+  const load = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) });
+  vi.stubGlobal('fetch', load);
+  const { canvas, tick, button } = await setup();
+  expect(load).not.toHaveBeenCalled();
+  tick(8);
+  canvas.click();
+  tick(0.5);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(source.start).toHaveBeenCalledWith(0, 8.5);
+  expect(button('sound').ariaLabel).toBe('Mute');
+  audio.currentTime = 3.5;
+  tick(4);
+  expect(world.draw.mock.lastCall?.[2]).toBe(12);
+  audio.state = 'interrupted';
+  audio.onstatechange();
+  tick(2);
+  expect(world.draw.mock.lastCall?.[2]).toBe(14);
+  audio.state = 'running';
+  audio.onstatechange();
+  expect(source.start).toHaveBeenLastCalledWith(0, 14);
+  press(' ');
+  tick(10);
+  audio.currentTime += 10;
+  press(' ');
+  expect(source.start).toHaveBeenLastCalledWith(0, 14);
+  press('m');
+  tick(1);
+  expect(button('sound').ariaLabel).toBe('Unmute');
+  expect(world.draw.mock.lastCall?.[2]).toBe(15);
+  expect(load).toHaveBeenCalledOnce();
+});
+
+it('continues rendering muted if sound is unavailable', async () => {
+  vi.stubGlobal('AudioContext', undefined);
+  const { canvas, button, tick } = await setup();
+  canvas.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(button('sound').ariaLabel).toBe('Unmute');
+  tick(20);
+  expect(world.draw.mock.lastCall?.[2]).toBe(20);
 });

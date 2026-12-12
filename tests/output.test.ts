@@ -60,7 +60,7 @@ it.each([
   });
 });
 
-it('allows only the bundled module on the hidden CV page', () => fixture(async (root) => {
+it('allows only the bundled module on the Orbit page', () => fixture(async (root) => {
   const orbit = { file: 'assets/orbit.js' };
   const script = '<script type="module" src="/assets/orbit.js"></script>';
   await mkdir(join(root, 'orbit'));
@@ -73,6 +73,16 @@ it('allows only the bundled module on the hidden CV page', () => fixture(async (
   await writeFile(join(root, 'index.html'), page());
   await writeFile(path, page(script + '<script>alert(1)</script>'));
   await expect(checkOutput(root, orbit)).rejects.toThrow('Executable content');
+}));
+
+it('allows only the bundled Orbit scene and score, even with a movie in the manifest', () => fixture(async (root) => {
+  const orbit = { file: 'assets/orbit.js', assets: ['assets/scene.glb', 'assets/score.mp3'] };
+  for (const file of orbit.assets) await writeFile(join(root, file), 'asset');
+  await expect(checkOutput(root)).rejects.toThrow('Unexpected published file');
+  await expect(checkOutput(root, orbit)).resolves.toBeUndefined();
+  orbit.assets.push('assets/flight.mp4');
+  await writeFile(join(root, 'assets/flight.mp4'), 'movie');
+  await expect(checkOutput(root, orbit)).rejects.toThrow('Unexpected published file');
 }));
 
 it('limits compressed HTML size', () => fixture(async (root) => {

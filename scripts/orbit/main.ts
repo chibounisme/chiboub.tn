@@ -1,15 +1,11 @@
-import { filmSource, preferLite } from './motion.ts';
-import { transition } from './transition.ts';
+import { flightClock } from './clock.ts';
+import { LENGTH } from './motion.ts';
+import type { createWorld } from './world.ts';
 
-type SafariVideo = HTMLVideoElement & {
-  webkitEnterFullscreen?: () => void;
-  webkitExitFullscreen?: () => void;
-};
-
-export function mountFilm() {
+export function mountOrbit() {
   const root = document.getElementById('orbit')!;
   if (!root) return;
-  const video = root.querySelector<SafariVideo>('video')!;
+  const canvas = root.querySelector('canvas')!;
   const status = document.getElementById('status')!;
   const controls = document.getElementById('controls')!;
   const start = document.getElementById('start')!;
@@ -18,14 +14,26 @@ export function mountFilm() {
   const fullscreen = document.getElementById('fullscreen')!;
   const events = new AbortController();
   const { signal } = events;
-  const resetTransition = transition(root, video, signal);
-  const standard = document.fullscreenEnabled && !!root.requestFullscreen;
-  fullscreen.hidden = !standard && !video.webkitEnterFullscreen;
+  const clock = flightClock(signal);
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  fullscreen.hidden = !document.fullscreenEnabled || !root.requestFullscreen;
+  let world: Awaited<ReturnType<typeof createWorld>> = null;
   let idle: number | undefined;
-  let watchdog: number | undefined;
-  let wanted = true;
   let attempt = 0;
-  let lite = false;
+  let wanted = true;
+  let audible = false;
+  let frame = 0;
+  let previous = 0;
+  let sample = 0;
+  let frames = 0;
+  let budget = mobile ? 850000 : 1800000;
+  let x = 0;
+  let y = 0;
+  let targetX = 0;
+  let targetY = 0;
+  let dragged = false;
+  let touch: PointerEvent | undefined;
 
   function reveal() {
     clearTimeout(idle);
@@ -45,100 +53,108 @@ export function mountFilm() {
     reveal();
   }
 
-  function pause() {
-    attempt++;
-    clearTimeout(watchdog);
-    video.autoplay = false;
-    video.pause();
+  function queue() {
+    if (!frame && !document.hidden && world && !controls.hidden) frame = requestAnimationFrame(draw);
   }
 
-  function prompt(next: string, message: string, action: string) {
-    wanted = false;
-    pause();
-    state(next, message, action);
-  }
-
-  function fallback() {
-    if (!wanted) return;
-    if (lite) prompt('error', 'Could not load the film', 'Try again');
-    else load(true, video.currentTime);
-  }
-
-  function watchBuffer() {
-    clearTimeout(watchdog);
-    watchdog = window.setTimeout(() => {
-      if (document.hidden || !wanted) return;
-      if (video.readyState < 3) fallback();
-      else if (video.paused || controls.hidden) prompt('blocked', '', 'Play film');
-    }, 18000);
+  function stop() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    clock.play(false);
   }
 
   function resume() {
-    if (document.hidden || !wanted) return;
+    if (!world || document.hidden || !wanted) return;
+    previous = sample = performance.now();
+    frames = 0;
+    clock.play(true);
+    state('playing');
+    queue();
+  }
+
+  function draw(now: number) {
+    frame = 0;
+    if (!world || document.hidden) return;
+    const seconds = Math.min(clock.time(), LENGTH);
+    const elapsed = Math.max(0, now - previous);
+    previous = now;
+    const smoothing = 1 - Math.exp(-elapsed / 160);
+    x += (targetX - x) * smoothing;
+    y += (targetY - y) * smoothing;
+    if (wanted && ++frames >= 36) {
+      if (now - sample > 900) budget = Math.max(320000, Math.floor(budget * 0.73));
+      frames = 0;
+      sample = now;
+    }
+    const width = root.clientWidth;
+    const height = root.clientHeight;
+    if (width && height) world.draw(width, height, seconds, x, y, budget, reduced);
+    if (seconds >= LENGTH) {
+      wanted = false;
+      stop();
+      state('ended', '', 'Replay');
+    } else if (wanted || Math.abs(targetX - x) + Math.abs(targetY - y) > 0.001) queue();
+  }
+
+  async function load() {
     const id = ++attempt;
-    watchBuffer();
-    video.play().catch((error: unknown) => {
-      if (signal.aborted || id !== attempt || document.hidden) return;
-      if (error instanceof DOMException && error.name === 'NotAllowedError') {
-        if (video.muted) prompt('blocked', '', 'Play film');
-        else {
-          video.muted = true;
-          resume();
-        }
-      } else fallback();
-    });
-  }
-
-  function load(light: boolean, time = 0) {
-    lite = light;
-    resetTransition(lite);
-    const source = filmSource(root.clientWidth || innerWidth, root.clientHeight || innerHeight, lite);
-    if (video.getAttribute('src') !== source || video.error || root.dataset.state === 'error') video.src = source;
-    if (time || video.currentTime) video.currentTime = time;
     state('loading', 'Loading');
-    resume();
-  }
-
-  function startFilm() {
-    wanted = true;
-    if (root.dataset.state === 'blocked') {
-      video.muted = false;
-      state('loading', 'Loading');
-      resume();
-    } else {
-      load(preferLite(navigator, matchMedia('(pointer:coarse)').matches));
+    try {
+      const { createWorld } = await import('./world.ts');
+      if (signal.aborted || id !== attempt) return;
+      const scene = await createWorld(canvas, signal, mobile);
+      if (signal.aborted || id !== attempt) return scene?.dispose();
+      if (!scene) return state('error', 'WebGL 2 is unavailable', 'Try again');
+      world = scene;
+      draw(performance.now());
+      if (wanted) resume();
+      else state('paused');
+    } catch {
+      if (signal.aborted || id !== attempt) return;
+      world?.dispose();
+      world = null;
+      state('error', 'Could not load the scene', 'Try again');
     }
   }
 
   function togglePlayback() {
-    if (!start.hidden) return startFilm();
-    if (controls.hidden) return;
+    if (!world) {
+      if (!start.hidden) void load();
+      return;
+    }
+    if (root.dataset.state === 'ended') {
+      clock.play(false, 0);
+      x = y = targetX = targetY = 0;
+    }
     wanted = !wanted;
     if (wanted) resume();
     else {
-      pause();
+      stop();
       state('paused');
     }
   }
 
   function toggleSound() {
-    video.muted = !video.muted;
+    audible = !audible;
+    sound.setAttribute('aria-label', audible ? 'Mute' : 'Unmute');
+    void clock.sound(audible).catch(() => {
+      audible = false;
+      sound.setAttribute('aria-label', 'Unmute');
+    });
     reveal();
   }
 
   function syncFullscreen() {
-    const active = document.fullscreenElement || root.hasAttribute('data-native');
-    fullscreen.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+    fullscreen.setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');
     reveal();
+    queue();
   }
 
   async function toggleFullscreen() {
     if (fullscreen.hidden || controls.hidden) return;
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
-      else if (root.hasAttribute('data-native')) video.webkitExitFullscreen?.();
-      else if (standard) await root.requestFullscreen();
-      else video.webkitEnterFullscreen?.();
+      else await root.requestFullscreen();
     } catch {
       syncFullscreen();
     }
@@ -155,66 +171,78 @@ export function mountFilm() {
     else if (event.key === 'Escape' && wanted && !document.fullscreenElement) togglePlayback();
   }
 
-  function unmount() {
-    events.abort();
-    pause();
-    clearTimeout(idle);
-    video.removeAttribute('src');
-    video.load();
+  function look(event: PointerEvent) {
+    reveal();
+    if (reduced || controls.hidden || (!touch && event.pointerType !== 'mouse')) return;
+    const dx = event.clientX - (touch?.clientX ?? root.clientWidth / 2);
+    const dy = event.clientY - (touch?.clientY ?? root.clientHeight / 2);
+    if (touch && Math.hypot(dx, dy) > 6) dragged = true;
+    targetX = Math.max(-1, Math.min(1, 2 * dx / root.clientWidth));
+    targetY = Math.max(-1, Math.min(1, -2 * dy / root.clientHeight));
+    queue();
   }
 
-  video.addEventListener('playing', () => {
-    clearTimeout(watchdog);
-    if (document.hidden || video.paused) return;
-    wanted = true;
-    state('playing');
-  }, { signal });
-  video.addEventListener('waiting', () => {
-    if (!wanted || document.hidden) return;
-    if (!controls.hidden) state('buffering', 'Buffering');
-    watchBuffer();
-  }, { signal });
-  video.addEventListener('pause', () => {
-    if (document.hidden || !video.paused || video.ended || controls.hidden) return;
-    wanted = false;
-    state('paused');
-  }, { signal });
-  video.addEventListener('volumechange', () => {
-    sound.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute');
-  }, { signal });
-  video.addEventListener('ended', () => prompt('ended', '', 'Replay'), { signal });
-  video.addEventListener('error', () => {
-    if (video.error) fallback();
-  }, { signal });
-  video.addEventListener('webkitbeginfullscreen', syncFullscreen, { signal });
-  video.addEventListener('webkitendfullscreen', syncFullscreen, { signal });
+  function center() {
+    touch = undefined;
+    targetX = targetY = 0;
+    queue();
+  }
+
+  const resize = new ResizeObserver(queue);
+  resize.observe(root);
+  window.visualViewport?.addEventListener('resize', queue, { signal });
+  window.addEventListener('resize', queue, { signal });
   document.addEventListener('fullscreenchange', syncFullscreen, { signal });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pause();
-    else resume();
+    if (document.hidden) stop();
+    else if (wanted) resume();
+    else queue();
   }, { signal });
-  window.addEventListener('pagehide', (event) => {
-    if (!event.persisted) unmount();
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    attempt++;
+    stop();
+    world?.dispose();
+    world = null;
+    state('loading', 'Restoring scene');
   }, { signal });
+  canvas.addEventListener('webglcontextrestored', () => void load(), { signal });
   window.addEventListener('keydown', key, { signal });
-  root.addEventListener('pointermove', reveal, { signal });
-  root.addEventListener('focusin', reveal, { signal });
-  root.addEventListener('click', (event) => {
-    if (event.target instanceof Element && event.target.closest('button')) return;
-    if (!start.hidden) startFilm();
-    else if (!controls.hidden && video.muted) toggleSound();
+  canvas.addEventListener('pointerdown', (event) => {
+    dragged = false;
+    if (event.pointerType !== 'mouse') touch = event;
+  }, { signal });
+  canvas.addEventListener('pointermove', look, { signal });
+  canvas.addEventListener('pointerleave', center, { signal });
+  canvas.addEventListener('pointercancel', center, { signal });
+  canvas.addEventListener('pointerup', () => {
+    if (touch) center();
+  }, { signal });
+  canvas.addEventListener('click', () => {
+    if (!controls.hidden && !audible && !dragged) toggleSound();
     else reveal();
   }, { signal });
-  start.addEventListener('click', startFilm, { signal });
+  root.addEventListener('focusin', reveal, { signal });
+  start.addEventListener('click', togglePlayback, { signal });
   play.addEventListener('click', togglePlayback, { signal });
   sound.addEventListener('click', toggleSound, { signal });
   fullscreen.addEventListener('click', () => void toggleFullscreen(), { signal });
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) unmount();
+  }, { signal });
 
-  video.muted = true;
-  video.autoplay = !document.hidden;
-  startFilm();
+  function unmount() {
+    events.abort();
+    resize.disconnect();
+    clearTimeout(idle);
+    cancelAnimationFrame(frame);
+    world?.dispose();
+    world = null;
+  }
+
+  void load();
   return unmount;
 }
 
-const unmount = mountFilm();
+const unmount = mountOrbit();
 if (unmount) import.meta.hot?.dispose(unmount);

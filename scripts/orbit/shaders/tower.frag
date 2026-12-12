@@ -1,0 +1,53 @@
+in vec3 q,N;
+flat in int matID;
+out vec4 frag;
+void main(){
+    if(mirrorPass==1&&q.y<0.)discard;
+    vec3 view=normalize(eye-q);
+    vec3 n=normalize(N);
+    if(matID>=8){
+        vec2 rock=vec2(q.x+.71*q.z,q.y-.17*q.z);
+        float mineral=fbm(rock*1.2)*.6+fbm(rock*6.37)*.4;
+        float facing=sat(dot(n,lightDir));
+        vec3 colour=vec3(.066,.108,.167)*(.68+.52*mineral);
+        if(matID==9)colour=vec3(.78,.32,.067);
+        if(matID==11)colour=vec3(.028,.171,.181);
+        vec3 lit=colour*(.26+.98*mineral)*(vec3(.22,.32,.48)*(.76+.5*n.y)+warm*1.7*facing);
+        if(matID==9)lit+=vec3(.126,.057,.012)*(.7+mineral);
+        if(matID==10)lit=vec3(1.,.342,.039)*(.77+mineral*2.76);
+        float d=length(q-eye);
+        float haze=sm(51.,172.,d);
+        lit=mix(lit,vec3(.067,.126,.276)+warm*.12*pow(sat(dot(-view,lightDir)),8.),.31*haze);
+        lit+=vec3(.082,.33,.53)*.51*pow(1.-sat(dot(view,n)),4.)*(.44+.92*mineral);
+        frag=vec4(air(lit,q,-view,length(q-eye)),1);
+        return;
+    }
+    vec3 bulb=vec3(17.,26.8,82.)-q;
+    float az=atan(-bulb.x,-bulb.z);
+    float dist=length(bulb);
+    vec2 uv=vec2(az*2.,q.y);
+    float grit=fbm(uv*31.);
+    float streak=fbm(uv*vec2(24.,2.));
+    float oxide=sm(.49,.82,streak*.41+grit*.27+.32*fbm(uv*4.));
+    float etch=sin(50.*az+7.*sin(uv.y*3.15));
+    float brass=matID==0?1.:0.;
+    vec3 copper=mix(vec3(.67,.291,.063),vec3(.013,.25,.216),oxide*.81);
+    vec3 paint=copper;
+    if(matID==1)paint=mix(vec3(.038,.07,.14),vec3(.019,.15,.18),streak);
+    if(matID==2)paint=vec3(.013,.09,.124)*(.61+1.12*streak);
+    if(matID==3)paint=vec3(.093,.095,.083);
+    vec3 alb=paint*(.66+.53*grit+.26*streak);
+    vec3 spec=reflect(-view,n);
+    float wet=(.035+.37*brass)+.35*pow(1.-sat(dot(n,view)),4.);
+    vec3 ambient=vec3(.224,.378,.641)*(.66+.34*n.y);
+    vec3 col=alb*(ambient+sat(dot(lightDir,n))*warm*2.65);
+    col+=mix(vec3(.02,.047,.09),vec3(.097,.29,.52)+warm*2.*pow(sat(dot(spec,lightDir)),34.),sm(-.12,.43,spec.y))*wet*mix(vec3(.68),copper*1.91,brass);
+    col+=brass*vec3(.12,.041,.009)*(.61+.47*etch);
+    float spin=.74+.26*cos((t-5.164)*8.);
+    col+=vec3(1.,.47,.084)*4.6*spin*(.2+.81*sat(dot(n,bulb/dist)))*exp(-dist*.96);
+    if(matID==4)col=vec3(1.,.38,.064)*(.71+grit*2.7+.79*sm(15.,20.,q.y));
+    if(matID==5)col=vec3(1.,.65,.19)*(.71+2.72*sm(4.51,5.38,t));
+    if(matID==6)col=vec3(1.,.48,.082)*(.96+grit*1.04+.97*sm(23.,24.,q.y))*(1.-.77*sm(5.21,5.5,t));
+    if(matID==7)col=vec3(4.8,9.,11.);
+    frag=vec4(air(col,q,-view,length(q-eye)),1);
+}

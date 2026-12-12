@@ -139,13 +139,16 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
     expect(orbit.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain('noindex');
     expect(orbit.querySelector('article, nav')).toBeNull();
     expect(orbit.querySelector('h1')?.textContent).toBe('Reverse Tide');
-    expect(orbit.querySelector('video[autoplay][muted][playsinline]')).not.toBeNull();
+    expect(orbit.querySelectorAll('canvas:not([hidden])')).toHaveLength(1);
+    expect(orbit.querySelector('video, source')).toBeNull();
     const styles = orbit.querySelectorAll('link[rel="stylesheet"]');
     expect(styles).toHaveLength(1);
-    const filmCss = await readFile(join(root, 'dist', styles[0]!.getAttribute('href')!), 'utf8');
-    expect(filmCss).toContain('100dvh');
-    expect(filmCss).toContain('object-fit:cover');
-    expect(filmCss).toContain('env(safe-area-inset-top');
+    const orbitCss = await readFile(join(root, 'dist', styles[0]!.getAttribute('href')!), 'utf8');
+    expect(orbitCss).toContain('100dvh');
+    expect(orbitCss).toMatch(/#orbit\{[^}]*position:fixed/);
+    expect(orbitCss).toMatch(/canvas[^{]*\{[^}]*width:100%[^}]*height:100%/);
+    expect(orbitCss).not.toContain('object-fit:cover');
+    expect(orbitCss).toContain('env(safe-area-inset-top');
     expect(orbit.scripts).toHaveLength(1);
     const script = orbit.scripts[0]!;
     expect(script.type).toBe('module');
@@ -154,10 +157,22 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
     const world = assets.find((name) => /^world-.*\.js$/.test(name));
     expect(world).toBeDefined();
     expect(player).toContain(`./${world}`);
-    expect(await readFile(join(root, 'dist/assets', world!), 'utf8')).toContain('three.js authors');
-    const films = assets.filter((name) => name.endsWith('.mp4'));
-    expect(films).toHaveLength(4);
-    for (const film of films) expect(player).toContain('/assets/' + film);
+    const scene = await readFile(join(root, 'dist/assets', world!), 'utf8');
+    expect(scene).toContain('three.js authors');
+    expect(scene).toContain('Arseny Kapoulkine');
+    const model = assets.find((name) => name.endsWith('.glb'));
+    const score = assets.find((name) => name.endsWith('.mp3'));
+    expect(scene).toContain('/assets/' + model);
+    expect(player).toContain('/assets/' + score);
+    expect(assets.some((name) => /\.(mp4|webm|mov)$/.test(name))).toBe(false);
+    const bytes = await readFile(join(root, 'dist/assets', model!));
+    expect(bytes.toString('ascii', 0, 4)).toBe('glTF');
+    const gltf = bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12));
+    expect(JSON.parse(gltf)).toMatchObject({
+      skins: [{ joints: { length: 17 } }],
+      animations: [{ name: 'Breach' }],
+    });
+    expect(gltf).not.toMatch(/"uri"\s*:/);
     for (const name of assets.filter((name) => name.endsWith('.css'))) {
       const css = await readFile(join(root, 'dist/assets', name), 'utf8');
       expect(css).not.toMatch(/@font-face|url\(\s*['"]?https?:\/\//);

@@ -14,7 +14,7 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
         <meta name="color-scheme" content="dark" />
         <meta name="robots" content="noindex,nofollow" />
         <title>Reverse Tide</title>
-        <meta name="description" content="A one-minute flight over an ocean that rises into the sky." />
+        <meta name="description" content="A real-time 3D flight over an ocean that rises into the sky." />
         <link rel="canonical" href={url} />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="stylesheet" href={css} />
@@ -22,16 +22,10 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
       </head>
       <body>
         <main id="orbit" data-state="loading" aria-label="Reverse Tide">
-          <video
-            autoPlay
-            muted
-            playsInline
-            preload="auto"
-            disablePictureInPicture
-            disableRemotePlayback
-            aria-label="A continuous flight through cliffs, past a ringed planet and underwater with a humpback whale. Contains motion and lightning."
+          <canvas
+            role="img"
+            aria-label="A 3D flight through cliffs, past a ringed planet and underwater with a humpback whale. Drag to look around. Contains motion and lightning."
           />
-          <canvas aria-hidden="true" hidden />
           <div id="curtain">
             <div id="beacon" aria-hidden="true">
               <svg viewBox="-80 -80 160 160" fill="none">
@@ -45,10 +39,10 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
             <div id="caption">
               <h1>Reverse Tide</h1>
               <p id="status" role="status">Loading</p>
-              <button type="button" id="start" hidden>Play film</button>
+              <button type="button" id="start" hidden>Play</button>
             </div>
           </div>
-          <div id="controls" role="group" aria-label="Film controls" hidden>
+          <div id="controls" role="group" aria-label="Flight controls" hidden>
             <button type="button" id="play" aria-label="Pause" aria-keyshortcuts="Space">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path className="pause-icon" d="M8 5v14M16 5v14" strokeWidth="3" />

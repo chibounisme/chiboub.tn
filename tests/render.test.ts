@@ -51,7 +51,7 @@ describe('static pages', () => {
     expect(doc.querySelector('a[download], a[href$=".pdf"]')).toBeNull();
     expect(doc.scripts).toHaveLength(0);
   });
-  it.each(['/orbit', '/orbit/'])('renders a standalone film at %s', (path) => {
+  it.each(['/orbit', '/orbit/'])('renders a standalone flight at %s', (path) => {
     const orbit = { script: '/assets/orbit.js', css: '/assets/orbit.css' };
     const result = renderPage(path, { ...assets, orbit });
     const doc = new DOMParser().parseFromString(result.html, 'text/html');
@@ -61,8 +61,8 @@ describe('static pages', () => {
     expect(doc.querySelector('meta[name="viewport"]')?.getAttribute('content')).toContain('viewport-fit=cover');
     expect(doc.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain('noindex');
     expect(doc.querySelector('main[data-state="loading"] [role="status"]')?.textContent).toBe('Loading');
-    expect(doc.querySelector('video[autoplay][muted][playsinline][preload="auto"]')).not.toBeNull();
-    expect(doc.querySelector('article, nav, a, video[src], source')).toBeNull();
+    expect(doc.querySelector('#orbit > canvas[role="img"][aria-label]:not([hidden])')).not.toBeNull();
+    expect(doc.querySelector('article, nav, a, video, source')).toBeNull();
     expect(doc.querySelector('link[rel="stylesheet"]')?.getAttribute('href')).toBe(orbit.css);
     expect(result.html).not.toContain(assets.css);
     expect(doc.scripts[0]?.getAttribute('src')).toBe(orbit.script);

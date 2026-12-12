@@ -62,7 +62,7 @@ export async function checkOutput(root: string, orbit?: { file: string; assets?:
   }
   for (const file of files) {
     const extension = extname(file).toLowerCase();
-    const animation = (extension === '.mp4' || extension === '.js') && orbit?.assets?.includes(file);
+    const animation = ['.glb', '.mp3', '.js'].includes(extension) && orbit?.assets?.includes(file);
     if (!animation && file !== orbit?.file && !infrastructure.has(file) && !allowedExtensions.has(extension)) {
       throw new Error(`Unexpected published file: ${file}`);
     }
