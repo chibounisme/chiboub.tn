@@ -37,7 +37,7 @@ test('both wind bands replay with zero mean height and gravity-capillary dispers
 
 test('runoff detaches from the moving skin in world space on the slow-motion clock', () => {
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute([0, 1, 0], 3));
+  geometry.setAttribute('position', new Float32BufferAttribute([0, 0, 0], 3));
   geometry.setAttribute('normal', new Float32BufferAttribute([0, 0, 1], 3));
   geometry.setAttribute('skinIndex', new Uint16BufferAttribute([0, 0, 0, 0], 4));
   geometry.setAttribute('skinWeight', new Float32BufferAttribute([1, 0, 0, 0], 4));
@@ -46,7 +46,8 @@ test('runoff detaches from the moving skin in world space on the slow-motion clo
   whale.add(bone);
   whale.bind(new Skeleton([bone]));
   const { drops, filaments } = runoff(whale, (t) => {
-    bone.position.x = 3 * (sprayTime(t) - 13);
+    const age = sprayTime(t) - 13;
+    bone.position.set(3 * age, age, 0);
     whale.position.z = -4;
     whale.updateMatrixWorld();
   });
@@ -58,11 +59,13 @@ test('runoff detaches from the moving skin in world space on the slow-motion clo
   }
   const launch = drops.getAttribute('launch');
   assert.ok(origin.count > 0 && launch.count === origin.count);
+  assert.ok(origin.getY(0) < -0.75 && origin.getY(origin.count - 1) > 0);
   for (let i = 0; i < origin.count; i += 211) {
     assert.ok(Math.abs(origin.getX(i) - 3 * (origin.getW(i) - 13)) < 0.00001);
-    assert.equal(origin.getY(i), 1);
+    assert.ok(Math.abs(origin.getY(i) - (origin.getW(i) - 13)) < 0.00001);
     assert.equal(origin.getZ(i), -4);
     assert.equal(launch.getX(i), 3);
+    assert.equal(launch.getY(i), 1);
     assert.ok(launch.getZ(i) > 0);
   }
 });

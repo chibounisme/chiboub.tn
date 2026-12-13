@@ -14,7 +14,7 @@ void main(){
     vec2 fold=texture(noiseField,st*.31+.023*roll).ba-.5;
     vec4 froth=texture(foamMap,st+.19*roll+.046*fold);
     float holes=1.61*roll.x+1.38*fold.y+.58*froth.g+.83*(froth.a-.5);
-    float cover=sm(.36,1.36,density+holes)*sm(.0,.22,density)*sm(-.31,.21,pos.y);
+    float cover=sm(.36,1.36,density+holes)*sm(.0,.22,density);
     if(cover<.003)discard;
     vec3 rd=normalize(pos-eye);
     float facing=abs(dot(n,rd));

@@ -27,7 +27,7 @@ void main(){
         coord=vec2(uv.x*(t>18.6?8.:4.),uv.y*1.54);
         float drain=age*(t>18.6?1.2:1.65);
         density=sm(0.,.049,age)*sm(1.47,.35,drain)*sm(0.,.17,uv.y)*sm(1.,.61,uv.y);
-        if(t<18.6)density*=1.-.89*sm(-.03,.97,dir.y);
+        if(t<18.6)density*=1.-.23*sm(-.03,.97,dir.y);
     }
     gl_Position=vp*vec4(pos,1.);
 }

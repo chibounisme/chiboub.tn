@@ -238,7 +238,7 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
   const stone = asset('Island').material;
   const trailLength = 7200;
   const uniforms = {
-    t: { value: 0 }, swellTime: { value: 0 }, sprayTime: { value: 0 },
+    t: { value: 0 }, swellTime: { value: 0 }, sprayTime: { value: 0 }, sprayShutter: { value: new THREE.Vector3() },
     causticMap: { value: caustics.texture }, foamMap: { value: foam.texture }, flash: { value: 0 }, focal: { value: 0 },
     spectrum: { value: spectrum }, wavePeriods: { value: wavePeriods }, field: { value: pong.texture }, span: { value: 0 },
     displacement: { value: ripples.textures[0] }, chopMap: { value: ripples.textures[1] }, slopes: { value: ripples.textures[2] },
@@ -453,7 +453,7 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
   const stream = new THREE.PlaneGeometry(1, 1, 24, 48);
   const falls = add(new THREE.Mesh(
     instances(stream, streams, 'origin', 'pool'),
-    shader(cascade + fallsVertex, cascade + fallsFragment, { ...alpha, side: THREE.FrontSide }),
+    shader(surge + cascade + fallsVertex, cascade + fallsFragment, { ...alpha, side: THREE.FrontSide }),
   ), 4);
   const spume = add(new THREE.Points(
     instances(droplets(5120), streams, 'origin', 'pool'),
@@ -601,9 +601,15 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     const delta = seconds - lastFrame;
     const elapsed = !resized && delta > 0 && delta < 0.1 ? delta : 0;
     animate(t, aspect, reduced, elapsed);
-    if (!reduced) {
+    if (reduced) uniforms.sprayShutter.value.setScalar(0);
+    else {
       // A 180° shutter exposes for half a film frame, even if a render was late.
-      aim(shutter, worldTime(seconds - 0.5 / FPS), aspect, head.matrixWorld, look);
+      const open = seconds - 0.5 / FPS;
+      const before = worldTime(open);
+      uniforms.sprayShutter.value.set(
+        uniforms.swellTime.value - waveTime(open), uniforms.sprayTime.value - sprayTime(before), t - before,
+      );
+      aim(shutter, before, aspect, head.matrixWorld, look);
       uniforms.shutterVP.value.copy(previousVP).invert().premultiply(shutter.matrixWorldInverse).premultiply(shutter.projectionMatrix);
     }
     uniforms.focal.value = h * camera.projectionMatrix.elements[5] * 0.5;

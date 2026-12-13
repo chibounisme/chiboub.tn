@@ -1,11 +1,11 @@
-uniform float focal;
+uniform float focal,focusDistance;
 uniform vec2 viewSize;
-uniform bool reduced;
+uniform vec3 sprayShutter;
 out vec4 light;
 out float vapor;
 out vec2 stretch,glint;
 
-void spray(vec3 p,vec3 velocity,float diameter,float opacity,float mist){
+void spray(vec3 p,vec3 motion,float diameter,float opacity,float mist){
     vec4 clip=vp*vec4(p,1.);
     gl_Position=clip;
     gl_PointSize=1.;
@@ -28,12 +28,13 @@ void spray(vec3 p,vec3 velocity,float diameter,float opacity,float mist){
         light=vec4(air(color,p,ray,clip.w),opacity*sm(1.,4.,clip.w));
         return;
     }
-    vec4 v=vp*vec4(velocity,0.);
+    vec4 v=vp*vec4(motion,0.);
     vec2 travel=(v.xy-clip.xy*(v.w/clip.w))*viewSize*vec2(.5,-.5)/clip.w;
-    float blur=focal*.0037*max(0.,1./clip.w-1./7.);
+    float closeup=sm(14.2,16.2,t)*sm(19.35,17.85,t);
+    float focus=mix(1./7.,1./max(.1,focusDistance),closeup);
+    float blur=focal*mix(.0037,.013,closeup)*max(0.,1./clip.w-focus);
     float footprint=sqrt(1.47+width*width+blur*blur);
-    float shutter=reduced?0.:.0041;
-    stretch=travel*min(shutter,.0035*viewSize.y/max(.001,length(travel)))/footprint;
+    if(mist==0.)stretch=travel*min(1.,.0035*viewSize.y/max(.001,length(travel)))/footprint;
     float streak=length(stretch);
     gl_PointSize=footprint*(1.+streak);
     // Distribute the same intercepted light along the projected path during exposure.
@@ -43,7 +44,8 @@ void spray(vec3 p,vec3 velocity,float diameter,float opacity,float mist){
     vec4 spec=vp*vec4(halfRay,0.);
     glint=spec.xy*viewSize*vec2(.5,-.5)/focal;
     if(mist<0.){
-        stretch=velocity.xy;
+        float wobble=sm(.002,.012,diameter);
+        stretch=vec2(0.,1.)+wobble*vec2(.18*cos(3.*t+p.x),.36+.09*sin(5.*t+p.y));
         color=vec3(.16,.39,.51)*(.61+.68*sat(-ray.y))+.22*skyLight(waterSun(),4.);
     }
     light=vec4(color,opacity);

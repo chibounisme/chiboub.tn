@@ -5,8 +5,8 @@ vec3 thrown(vec3 p,float age,inout vec3 v){
     return p;
 }
 
-float impactTime(){
-    float elapsed=t-20.;
+float impactTime(float time){
+    float elapsed=time-20.;
     return elapsed*(.86+.21*max(0.,elapsed));
 }
 
@@ -36,7 +36,9 @@ vec3 eject(vec2 dir,float parcel,float speed,out float age,out vec3 velocity){
         drift=vec2(1.66,.23)+dir*(.87+1.07*jet+.81*parcel)+eddy*2.34;
         up=(4.61+3.21*jet-1.24*x)*(.91-.51*parcel);
     }
-    age=(landing?impactTime():sprayTime-12.12)-birth;
+    age=(landing?impactTime(t):sprayTime-12.12)-birth;
     velocity=vec3(drift.x,max(1.,up),drift.y)*speed;
-    return thrown(vec3(base.x,.07,base.y),max(0.,age),velocity);
+    vec3 dx,dz;
+    float level=sea(base,dx,dz).y;
+    return thrown(vec3(base.x,level+.07,base.y),max(0.,age),velocity);
 }

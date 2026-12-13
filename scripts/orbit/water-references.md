@@ -4,7 +4,7 @@
 
 In the National Park Service’s [photograph of Bridalveil Fall](https://www.nps.gov/places/000/bridalveil-fall.htm), rock shows through the drifting edges while a narrow stream stays visible almost to the ground. [Carrillo and colleagues](https://www.mdpi.com/2073-4441/13/11/1593) measured how the core of a falling jet narrows as it accelerates and how the surrounding layer of aerated water widens.
 
-The [waterfall shader](./shaders/falls.frag) samples the flow by release time. This stretches each fold as it falls. A ray through the jet accumulates light and opacity, leaving gaps between strands. Direct sunlight brightens the spray most when it lies between the camera and the sun, following the [forward scattering of light by droplets](https://opg.optica.org/ao/abstract.cfm?uri=ao-3-2-187).
+The [waterfall shader](./shaders/falls.frag) samples the flow by release time. This stretches each fold as it falls. A ray through the jet accumulates light and opacity at 14 points spread across the camera exposure. Direct sunlight brightens the spray most when it lies between the camera and the sun, following the [forward scattering of light by droplets](https://opg.optica.org/ao/abstract.cfm?uri=ao-3-2-187).
 
 ## Swell and breaking wave
 
@@ -17,3 +17,5 @@ In [this photograph of Pipeline](https://commons.wikimedia.org/wiki/File:The_per
 [High-speed spray photography](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2012GL052603) shows thin sheets breaking into threads and drops. Orbit samples the whale’s animated skin ahead of playback. Runoff inherits the speed and direction of its launch point and then moves under gravity and drag. The projected motion spreads a drop’s highlight over its path during exposure, informed by [Garg and Nayar’s streak photographs](https://www.cs.columbia.edu/CAVE/publications/pdfs/Garg_TOG06.pdf).
 
 Giles Laurent’s photographs of a humpback [landing](https://commons.wikimedia.org/wiki/File:026c_Humpback_whale_jump_and_splash_Photo_by_Giles_Laurent.jpg) and [the following splash](https://commons.wikimedia.org/wiki/File:026e_Humpback_whale_jump_and_splash_Photo_by_Giles_Laurent.jpg) show a low ridge at the flank followed by an uneven sheet. The [launch model](./shaders/breach.glsl) staggers the impact along the body. Foam separates into patches that clear at different rates, informed by [Callaghan’s field measurements](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2012JC008147).
+
+During the dive, bubbles rise from the wake at 18 to 27 cm/s. [Callaghan’s whitecap study](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1002/jgrd.50768) gives about 20 cm/s for a bubble with a 1 mm radius.

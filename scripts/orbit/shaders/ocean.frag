@@ -66,7 +66,8 @@ void main(){
     vec2 flowUV=rippleUV+vec2(-.061,.029)*swellTime;
     if(roller>0.){
         vec2 drift=textureLod(noiseField,rippleUV*.006-vec2(0.,.014*swellTime),1.).ba-.5;
-        flowUV+=roller*((swellTime-15.32)*vec2(3.6,.41)+.89*drift);
+        float churn=sm(.04,.56,aeration+.27*wall+.18*pos.y);
+        flowUV+=roller*(.41+.59*churn)*((swellTime-15.32)*vec2(3.6,.41)+.89*drift);
         du=dFdx(flowUV);
         dv=dFdy(flowUV);
     }
@@ -139,6 +140,7 @@ void main(){
         float foamEdge=sm(.06,.48,coverage)*(.29+.71*lace);
         float holes=sm(.59,1.37,coverage+voids*.71+.28*lace);
         foam=sat(holes+.59*foamEdge)*sat(.63+.39*film.w+.43*lace);
+        foam*=1.-roller*.71*sm(-.01,-.33,tear+.67*turbulence.z);
     }
     float lip=0.;
     float grazing=0.;
@@ -237,8 +239,8 @@ void main(){
         color=mix(color,mix(skin,reflected,fresnel)*shade,shape*.93);
         foam*=1.-.8*shape;
     }
-    color+=warm*min(12.,spec*2.3)*shade*direct;
-    vec3 bubbles=bounce.rgb*(.34+.47*sky)+warm*direct*(.18+.66*sunAngle);
+    color+=warm*min(12.,spec*2.3)*shade*direct*sq(1.-foam);
+    vec3 bubbles=bounce.rgb*(.34+.47*sky)+warm*direct*(.18+.66*mix(sunAngle,.24,.54*foam));
     bubbles+=vec3(.044,.086,.113)*sat(.34+aeration+.62*contact+plunge);
     bubbles*=.74+.76*tear+.41*lace;
     color=mix(color,bubbles,foam*(.91-.24*curl));

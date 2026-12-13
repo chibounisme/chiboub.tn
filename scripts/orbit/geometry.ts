@@ -197,10 +197,10 @@ export function runoff(whale: THREE.SkinnedMesh, pose: (time: number) => void) {
     pose(t);
     for (const track of tracks) {
       whale.getVertexPosition(track.vertex, point).applyMatrix4(whale.matrixWorld);
-      if (frame && point.y > 0) {
+      // Start in the trough. The water's depth buffer hides drops until they clear the moving surface.
+      if (frame && point.y > -1.25) {
         velocity.subVectors(point, track.last).divideScalar(time - prior).clampLength(0, 14);
-        const aboveWater = track.last.y < 0 ? point.y / (point.y - track.last.y) : 1;
-        const fraction = 1 - aboveWater * random();
+        const fraction = random();
         track.last.lerp(point, fraction).toArray(origins, count);
         origins[count + 3] = THREE.MathUtils.lerp(prior, time, fraction);
         whale.applyBoneTransform(track.vertex, outward.copy(track.tip)).applyMatrix4(whale.matrixWorld);

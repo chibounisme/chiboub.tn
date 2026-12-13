@@ -10,19 +10,27 @@ void main(){
     float r=seed.x;
     float group=fract(seed.z*7.17+u*4.31);
     float size=.0027+.013*sq(sq(r));
+    float exposure=t<12.?sprayShutter.x:t>18.6?sprayShutter.z:sprayShutter.y;
     float fade;
     float mist=0.;
     vec3 p,velocity;
     if(t>=23.5){
         if(u>.19)return;
-        float bubbles=sm(26.,24.2,t);
-        vec2 eddy=dir*sqrt(seed.y);
-        p=mix(vec3(7.+13.*eddy.x,-17.*h,-6.+13.*eddy.y),
-              vec3(4.+5.*eddy.x,-8.*h,1.+8.*eddy.y),bubbles);
-        p+=vec3(.31*cos(2.*t+a),(t-24.)*(.14+.47*r),.34*sin(t+3.*a));
-        fade=sm(23.5,24.08,t)*(.22+.58*bubbles)*sm(.1,1.,-p.y)*sm(16.,3.,length(p-eye));
-        velocity=vec3(.18*cos(t*3.+a),1.11+.32*r+.09*sin(t*4.+2.*a),0.);
-        size*=.51+.84*bubbles;
+        float age=t-20.23;
+        vec2 wake=vec2(4.28,.22)+vec2(6.04,-.68)*(2.*seed.z-1.);
+        vec2 offset=dir*sqrt(seed.y);
+        if(u<.14){
+            vec2 at=wake+offset*vec2(2.7,3.7);
+            p=vec3(at.x,-.73-6.3*h*h,at.y);
+            fade=.78;
+        }else{
+            p=vec3(7.+13.*offset.x,-17.*h,-6.+13.*offset.y);
+            fade=.26;
+            size*=.61;
+        }
+        velocity=vec3(.12,.18+.09*r,-.17);
+        p+=age*velocity+vec3(.14*sin(2.*t+a),0.,-.09*cos(t+3.*a));
+        fade*=sm(23.5,24.08,t)*sm(.03,.84,-p.y)*sm(16.,3.,length(p-eye));
         mist=-1.;
     }else if(t>7. && t<11.55){
         float z=11.+42.*h;
@@ -32,14 +40,14 @@ void main(){
         float age=fract(u+swellTime/life)*life;
         float launch=swellTime-age;
         float phase=breakerPhase(z,launch);
-        fade=splash?sm(-.044,.134,phase)*sm(.91,.46,phase):sm(-.67,-.34,phase)*sm(.41,.12,phase);
+        fade=splash?sm(.105,.27,phase)*sm(.81,.41,phase):sm(-.67,-.34,phase)*sm(.41,.12,phase);
         if(fade<=0.)return;
         float x=ridgeX(z,launch);
         vec2 gust=textureLod(noiseField,vec2(z*.013,launch*.084),.61).ba-.5;
         vec3 dx,dz;
         if(splash){
-            vec2 base=vec2(x-12.61+.71*dir.x+1.31*gust.x,z);
-            velocity=vec3(-6.72+3.76*dir.x,4.36+6.82*r+6.91*gust.x,dir.y*3.26);
+            vec2 base=vec2(x-12.37+.63*dir.x+1.31*gust.x,z);
+            velocity=vec3(-5.62+3.88*dir.x,3.51+6.44*r+6.21*gust.x,dir.y*3.26);
             p=thrown(sea(base,dx,dz)+breaker(base,launch).xyz,age,velocity);
         }else{
             vec2 base=vec2(x+(wind?.48+3.74*sm(-.57,-.09,phase)+.81*dir.y:.396+.29*dir.y)+.54*gust.x,z);
@@ -63,7 +71,7 @@ void main(){
         if(group<(wind?.55:splash?.46:.23)){
             mist=1.+seed.x*81.;
             size=.09+(.23+(splash||wind?1.81:1.01)*age)*r;
-            fade*=wind?.13:splash?.243:.17;
+            fade*=wind?.13:splash?.177:.17;
         }
     }else if(t<7.){
         float travel=mod(eye.z-41.*h,41.);
@@ -83,7 +91,7 @@ void main(){
         return;
     } else if(group>.79) {
         bool landing=t>18.6;
-        float age=landing?impactTime():sprayTime-12.16;
+        float age=landing?impactTime(t):sprayTime-12.16;
         if(age<0. || age>4.) return;
         float radius=landing?.74+3.65*max(0.,t-20.23):1.31+2.35*age;
         vec2 origin=landing?vec2(4.41+6.*(2.*h-1.),.83-h):vec2(-2.93,.17);
@@ -105,15 +113,17 @@ void main(){
             age=t-(fin?18.84+.97*h:(tail?20.39:20.066)+.39*h);
             vec2 base=fin?mix(vec2(4.1,-1.9),vec2(5.7,-.2),h):tail?vec2(-1.57+h,2.35):vec2(9.47+h,-.32);
             velocity=vec3(2.61*dir.x+.63,(fin?2.32:4.26)*(u+.47),2.73*dir.y);
-            p=thrown(vec3(base.x,.31,base.y),age,velocity);
+            vec3 dx,dz;
+            p=thrown(vec3(base.x,sea(base,dx,dz).y+.12,base.y),age,velocity);
         } else {
             p=eject(dir,h,.82+.46*u,age,velocity);
+            if(landing)exposure=impactTime(t)-impactTime(t-sprayShutter.z);
             p.xz+=dir*(seed.z-.5)*(.16+age*1.48);
             p.x+=age*age*(.29+.34*seed.y);
         }
-        if(age<0. || age>3.2 || p.y<-.21) return;
+        if(age<0. || age>3.2 || p.y< -1.3) return;
         size=(.004+.018*sq(seed.y))*(1.22-.34*min(age,1.));
-        fade=sm(-.21,.47,p.y)*sm(3.2,.76,age)*sm(0.,.087,age)*(landing?sm(23.5,22.6,t):sm(18.6,16.5,t));
+        fade=sm(3.2,.76,age)*sm(0.,.087,age)*(landing?sm(23.5,22.6,t):sm(18.6,16.5,t));
     }
     if(fade<.003)return;
     if(t<23.5 && (t<7.||t>11.55) && fract(group*4.13)<.143){
@@ -121,5 +131,5 @@ void main(){
         size=t>20.?.12+.63*seed.x:.078+.36*seed.x;
         fade*=t>20.?.079:.031;
     }
-    spray(p,velocity,size,fade,mist);
+    spray(p,velocity*exposure,size,fade,mist);
 }

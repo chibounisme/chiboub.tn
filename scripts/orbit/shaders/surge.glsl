@@ -111,13 +111,13 @@ vec4 breaker(vec2 p,float time){
         move+=lip*vec2(-.18,.36)*(swell+chop+spray)*overturn;
         move+=crest*vec2(-.092,.104)*(spray+ripple);
         move+=lip*vec2(.14,-.21)*(fray.y+.43*ripple)*overturn;
-        vec2 white=vec2(-.46,.25+.52*swell+.39*chop+.23*spray)*exp(-sq((u+.27)*.88));
+        vec2 white=vec2(-.46,.25+.52*swell+.33*chop+.16*ripple)*exp(-sq((u+.27)*.88));
         q.xy+=5.85*mix(move,white,broken);
         q.z+=crest*(.26*sin(1.24*z)+.41*swell+.12*chop);
-        float impact=exp(-sq((u+2.163+.48*chop)*1.75))*sm(.114,.31,phase)*sm(1.34,.54,phase);
-        q.y+=impact*(.71+2.81*chop+1.68*ripple);
+        float impact=exp(-sq((u+2.13+.72*chop+.39*ripple)*1.72))*sm(.114,.31,phase)*sm(1.27,.54,phase);
+        q.y+=impact*(.64+2.42*chop+1.42*ripple);
         q.x-=impact*.87;
-        q.w=(lip+.17*crest)*overturn*(.57+1.7*swell+1.18*chop+.92*spray+1.26*fray.y);
+        q.w=(lip+.17*crest)*overturn*(1.-broken)*(.57+1.7*swell+1.18*chop+.92*spray+1.26*fray.y);
         q.w+=.78*impact+broken*exp(-sq((u+.68+2.1*chop)*.72))*(.46+1.6*chop+.83*ripple);
     }
     return q*area;

@@ -36,7 +36,7 @@ Run `node scripts/orbit/bake.ts` from the repository root with the project Node 
 
 Four [Gerstner swells](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models) carry two patches of wind waves, 38.4 m and 4.8 m across. A [GPU inverse Fourier transform](./shaders/fourier.frag) evolves both patches from the flight clock. The [surface maps](./shaders/waves.frag) store displacement, slopes, slope variance and horizontal compression. Small waves broaden reflections as they recede. [Fresnel reflectance](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission) and refraction govern the view across the waterline.
 
-The [breaker](./shaders/surge.glsl) folds the mesh into a falling lip. Spray leaves the moving edge, and a thinner sheet tears as it stretches. Each [waterfall](./shaders/falls.frag) integrates light through a curved jet. Water released together stretches as it accelerates toward the pool. The [whale’s moving skin](./geometry.ts) supplies launch points and velocities for runoff. The landing drives separate bursts along the flanks and tail. See the [water references](./water-references.md) for photographs and measurements.
+The [breaker](./shaders/surge.glsl) folds the mesh into a falling lip. Spray leaves the moving edge, and a thinner sheet tears as it stretches. Each [waterfall](./shaders/falls.frag) integrates light through a curved jet. Water released together stretches as it accelerates toward the pool. The [whale’s moving skin](./geometry.ts) supplies launch points and velocities for runoff. The landing drives separate bursts along the flanks and tail. The [spray shader](./shaders/spray.glsl) projects each drop’s motion during the camera exposure, so streaks shorten as the breach slows. See the [water references](./water-references.md) for photographs and measurements.
 
 The renderer uses the highest MSAA count shared by the color and depth buffers. [Temporal accumulation](./shaders/resolve.frag) reprojects jittered frames, rejects depth changes and clips stale colors to a local range. FXAA also covers highlights and the eclipse.
 
@@ -50,15 +50,15 @@ Orbit has no page or asset size budget. The scene and light data total 85.9 MB b
 
 ## Measurements
 
-An offscreen WebGL 2 run on an Apple M4 Pro with ANGLE Metal measured the 30 fps coastal cut after warmup. Each row covers two sets of 12 consecutive frames at 23 points in the flight, for 552 SDR draws. The last column measures elapsed time from submission through `gl.finish()`. It includes [GPU work](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/) and excludes loading, browser compositing and audio.
+An offscreen WebGL 2 run on an Apple M4 Pro with ANGLE Metal measured the 30 fps flight with the updated ocean and waterfalls. After warmup, each size ran two sets of 12 consecutive frames at 23 points in the flight, for 552 SDR draws. Elapsed time runs from the start of submission through `gl.finish()`. It excludes loading, browser compositing and audio.
 
-| Drawing size | Median submission | Median GPU time | 95th percentile GPU time | 95th percentile elapsed |
+| Drawing size | Median submission | Median elapsed | 95th percentile elapsed | Longest draw |
 | --- | --- | --- | --- | --- |
-| 1920 × 1080 | 0.40 ms | 12.21 ms | 20.97 ms | 21.62 ms |
-| 2560 × 1440 | 0.42 ms | 17.74 ms | 29.49 ms | 30.04 ms |
-| 1170 × 2532 | 0.38 ms | 12.33 ms | 18.57 ms | 19.19 ms |
+| 1920 × 1080 | 0.58 ms | 12.32 ms | 17.67 ms | 21.60 ms |
+| 2560 × 1440 | 0.68 ms | 17.53 ms | 24.54 ms | 28.79 ms |
+| 1170 × 2532 | 0.56 ms | 12.20 ms | 14.79 ms | 17.03 ms |
 
-Three draws at 2560 × 1440 took longer than the 33.3 ms frame interval. All three were near the breaking wave.
+All sampled draws finished within the 33.3 ms frame interval. The portrait size used the same desktop GPU.
 
 In an earlier test of 15 still frames at 960 × 540, rendering at 1920 × 1080 reduced mean high-frequency luma error on edges from 4.99 to 2.72 on an 8-bit scale. The reference was a 3840 × 2160 render downsampled with Lanczos. Both tests used MSAA and FXAA with no temporal history. This measures spatial edge quality in stills.
 
