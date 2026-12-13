@@ -1,32 +1,29 @@
 # Reverse Tide · Soundtrack
 
-The cello opens the [30-second flight](./README.md#timing) with a leap from F to D♭, then falls through C to A♭. Violas and double bass fill out the harmony. As the whale rises, the violins take the phrase an octave higher and hold an F over the [reflection of the planet](./shaders/whale.frag).
-
-The strings recede before the fin hits. The sound of water carries the landing, leaving the cello to finish the phrase underwater.
+The [43-second mix](./media/tide.mp3) opens with lapping water and a humpback breath recorded in Glacier Bay. The cello enters after the breath, rising from F to D♭ and falling through C to A♭. The violins carry the next climb. The strings leave the landing to the water.
 
 ## Cue sheet
 
-Times are seconds on the [flight timeline](./flight.ts). The [spray](./shaders/spray.vert) and [surface impulses](./shaders/surge.glsl) mark separate points of contact.
+Times are screen seconds. Sound travels from the whale to the camera in about 0.20 s in A and 0.12–0.13 s in C. The picture slows to 0.4× in C. The mix keeps the sound delay at normal speed so the slap stays close to the fin.
 
-| Time | Picture | What to listen for |
+| Shot | Picture | Sound |
 | --- | --- | --- |
-| 0–4.12 | Coast and arch | Wind and distant gulls emerge under the opening phrase. The surf swells as the walls close in around the camera. |
-| 4.12–7.85 | Climb to the dial | The surf recedes. A quiet A♭ rings under the lamps before the camera passes through. |
-| 7.85–12.70 | Open sky and wave | A low roll follows the flash at 9.90. The music thins under the curl on the right at 11.00. |
-| 12.70–17.73 | Silhouette and breach | The low phrase returns. A breath cuts through the spray at 14.60, then the melody climbs above it. |
-| 17.73–19.52 | Blink and reflection | The accompaniment dips at the blink. The high note hangs over the open eye at 18.00, then releases as the camera pulls back. |
-| 19.52–23.72 | Landing and wake | The fin slaps first. The body lands at 20.71, the tail follows at 20.99 and the wash spreads outward. There is no musical hit on the landing. |
-| 23.72–27.09 | Dive | The wind drops away. Close bubbles pass through the stereo field. The melody resolves to D♭ under the surface, with a low whale call behind it. |
-| 27.09–30 | Jellyfish and eclipse | The upper voices recede as the jellyfish becomes the planet. The last note dies away into the still frame. |
+| A · 0–9 | The whale surfaces at 1.70, blows at 2.00 and slips under by 8.83. | A distant waterfall sits left. The breath arrives at 2.20, the cello enters at 3.26 and water drains from the flukes. |
+| B · 9–12 | A shadow approaches from the lower left. | The near water recedes. The waterfall and wind carry across the cut. A low bow starts the climb at 11.27. |
+| C · 12–16.99 | The jaw clears at 13.096. | The rush opens around 13.22. The violins reach F at 15.01 and release as water runs off the fin. |
+| C · 16.99–24 | The lower fin touches at 16.99. The shoulder touches at 18.07, its landmark crosses at 18.14 and the jaw returns at 18.32. | The fin snaps at 17.12. The body hit starts at 18.19 and spreads through 18.45. The upper fin disappears into the wash. The tail stays wet and sinks by 22.80 without a separate slap. |
+| D · 24–43 | The whale passes from left to right. The body and then the flukes interrupt the light. | Underwater pressure leads the cut slightly. The wake stays behind and left. A quiet cello answers A♭–E♭–F–D♭ as the light returns. Only water remains for the final four seconds. |
 
-## References
+## Delivery
 
-[Mark Mangini](https://blog.prosoundeffects.com/ask-me-anything-with-award-winning-sound-artist-mark-mangini) describes deciding early where music and effects take turns leading. [Erik Aadahl](https://www.asoundeffect.com/a-quiet-place-sound/) describes changing what we hear as a close-up takes us into a character’s perspective. In Orbit the surf fades as the eye fills the frame.
+The 320 kb/s stereo MP3 decodes to 2,064,000 samples per channel at 48 kHz. The decoded mix measures −18.0 LUFS integrated and −3.2 dBTP. Folding the channels to mono lowers RMS by 0.46 dB. In a 300 Hz–7.2 kHz mono check, the shoulder is 3.0 dB louder than the fin.
 
-[Zang and colleagues](https://repository.library.noaa.gov/view/noaa/64422/noaa_64422_DS1.pdf#page=5) matched brief underwater pulses to fin and tail slaps. [Radermacher and colleagues](https://doi.org/10.1121/10.0036353) measured a wider frequency range underwater than in air for the same breaths. These informed the short fin contact and the choice to retain detail in nearby bubbles while fading surface noise.
+The editable session, cue markers, recordings and 24-bit FLAC masters live outside the site in `out/Tide-sound/`. Start the music and effects stems together at zero with both faders at unity.
 
 ## Recordings
 
-- The score uses [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html) from Lawrence Fritts and the Electronic Music Studios.
-- The National Park Service recordings include [H. Lentfer’s humpback breaths](https://www.nps.gov/media/video/view.htm?id=65F2950E-20C6-4F89-9CF6-34E324B30CCA), [Glacier Bay flipper slap and contact call](https://www.nps.gov/glba/learn/nature/soundclips.htm), [Olympic surf and gulls](https://www.nps.gov/media/video/view.htm?id=DF6BE83D-DA91-D906-D56F68F7CEFC23C6) and [thunder](https://www.nps.gov/subjects/sound/sounds-thunder.htm).
-- The Freesound recordings are CC0. They include [Brittany surf](https://freesound.org/people/bruno.auzet/sounds/706466/) and [a dive](https://freesound.org/people/bruno.auzet/sounds/529794/) by bruno.auzet, [Ionian waves](https://freesound.org/people/bassimat/sounds/861756/) by bassimat, [a splash](https://freesound.org/people/NIkhill%20Kumar/sounds/320330/) by NIkhill Kumar, [submersion](https://freesound.org/people/KolbyRFX/sounds/852167/) by KolbyRFX and [bubbles](https://freesound.org/people/meninanine/sounds/879578/) by meninanine.
+The instrument samples came from AIFF and WAV files. The field recordings came from the National Park Service’s MP3 files and Freesound’s high-quality MP3 previews.
+
+- Jean Montes played the [cello samples](https://theremin.music.uiowa.edu/MIScello.html) from Lawrence Fritts’s [University of Iowa collection](https://theremin.music.uiowa.edu/MIS.html). The string sections, solo violin and double bass come from [VS Chamber Orchestra Community Edition](https://github.com/sgossner/VSCO-2-CE), recorded by Sam Gossner and Simon Dalzell and edited by Elan Hickler ([CC0](https://github.com/sgossner/VSCO-2-CE/blob/master/LICENSE)).
+- H. Lentfer recorded [Morning in Sandy Cove and Humpbacks and Murrelets](https://www.nps.gov/glba/learn/nature/lower-bay-soundscape-gallery.htm) for the National Park Service. A fragment of the [splash from a glacier calving](https://www.nps.gov/glba/learn/nature/glaciers-soundscape-gallery.htm) supplies the low part of the landing. The [Glacier Bay hydrophone](https://www.nps.gov/glba/learn/nature/soundclips.htm) captured the flipper slap and wind at the surface. Ashley Decker recorded the [waterfall at Mammoth Cave](https://www.nps.gov/media/video/view.htm?id=A8FE7636-F09F-40F9-B280-5DF812CC6EAB) for the park service.
+- The [CC0](https://creativecommons.org/publicdomain/zero/1.0/) Freesound recordings include [McClintock Bay](https://freesound.org/people/SoundsLikeYukon/sounds/758708/) by SoundsLikeYukon, [lapping water](https://freesound.org/people/TRP/sounds/573163/) by TRP, [Ionian waves](https://freesound.org/people/bassimat/sounds/861756/) by bassimat, [a splash](https://freesound.org/people/NIkhill%20Kumar/sounds/320330/) by NIkhill Kumar, [a dive](https://freesound.org/people/bruno.auzet/sounds/529794/) by bruno.auzet and Félix Blume’s [underwater waves](https://freesound.org/people/felix.blume/sounds/705054/) and [bubbles](https://freesound.org/people/felix.blume/sounds/384218/).
