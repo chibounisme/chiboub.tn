@@ -1,6 +1,8 @@
 import { flightClock } from './clock.ts';
-import { LENGTH } from './motion.ts';
+import { FPS, LENGTH } from './motion.ts';
 import type { createWorld } from './world.ts';
+
+const FRAME_MS = 1000 / FPS;
 
 export function mountOrbit() {
   const root = document.getElementById('orbit')!;
@@ -26,10 +28,11 @@ export function mountOrbit() {
   let audible = false;
   let frame = 0;
   let previous = 0;
-  let presented = 0;
+  let origin = 0;
+  let presented = -1;
   let sample = 0;
   let frames = 0;
-  let supersampling = 2;
+  let supersampling = 1;
   let fast = 0;
   let x = 0;
   let y = 0;
@@ -71,8 +74,10 @@ export function mountOrbit() {
 
   function resume() {
     if (!world || document.hidden || !wanted) return;
-    previous = sample = performance.now();
-    presented = clock.time();
+    previous = performance.now();
+    const seconds = clock.time();
+    origin = previous - seconds * 1000;
+    sample = Math.floor(seconds * FPS);
     fast = frames = 0;
     clock.play(true);
     state('playing');
@@ -83,32 +88,33 @@ export function mountOrbit() {
     frame = 0;
     if (!world || document.hidden) return;
     const seconds = clock.time();
+    // Ignore Web Audio block jitter, resyncing after a quarter frame of drift.
+    const startTime = now - seconds * 1000;
+    if (!wanted || Math.abs(startTime - origin) > FRAME_MS / 4) origin = startTime;
+    const position = Math.max(0, now - origin) / FRAME_MS;
+    const index = seconds === LENGTH ? LENGTH * FPS : Math.min(LENGTH * FPS - 1, Math.floor(position + 0.125));
+    if (wanted && index === presented) return queue();
+    presented = index;
     const elapsed = Math.max(0, now - previous);
     previous = now;
     const smoothing = 1 - Math.exp(-elapsed / 160);
-    // Follow the display cadence between audio blocks, resyncing immediately after a jump.
-    const next = presented + elapsed / 1000;
-    const drift = seconds - next;
-    presented = wanted && seconds < LENGTH && Math.abs(drift) < 0.04
-      ? Math.min(LENGTH, next + drift * smoothing)
-      : seconds;
     x += (targetX - x) * smoothing;
     y += (targetY - y) * smoothing;
     const width = root.clientWidth;
     const height = root.clientHeight;
-    if (wanted && width && height && ++frames >= 36) {
-      const duration = now - sample;
-      fast = seconds >= 4.5 && duration < 660 ? fast + 1 : 0;
-      if (duration > 900) {
+    if (wanted && width && height && ++frames === 12) {
+      const skipped = index - sample - frames;
+      fast = seconds >= 4.5 && skipped === 0 ? fast + 1 : 0;
+      if (skipped >= 2) {
         supersampling = Math.max(1, supersampling - 0.25);
-      } else if (fast === 4) {
+      } else if (fast === 6) {
         supersampling = Math.min(2, supersampling + 0.25);
         fast = 0;
       }
       frames = 0;
-      sample = now;
+      sample = index;
     }
-    if (width && height) world.draw(width, height, presented, x, y, supersampling, reduced);
+    if (width && height) world.draw(width, height, index / FPS, x, y, supersampling, reduced);
     if (wanted && seconds === LENGTH) {
       wanted = false;
       stop();
@@ -165,6 +171,7 @@ export function mountOrbit() {
     }
     if (!wanted && clock.time() === LENGTH) {
       clock.play(false, 0);
+      supersampling = 1;
       x = y = targetX = targetY = 0;
     }
     wanted = !wanted;

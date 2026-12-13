@@ -75,8 +75,8 @@ void main(){
         }
     }
     float sun=pow(sat(dot(dir,lightDir)),14.);
-    float air=energy.x*stride*(.00044+.0053*sun);
-    float sea=.113*energy.y*stride*(.071+.762*pow(sat(dot(dir,waterSun())),5.));
+    float air=energy.x*stride*(.00024+.0037*sun);
+    float sea=.101*energy.y*stride*(.039+.94*pow(sat(dot(dir,waterSun())),7.));
     // Reuse the depth-aware history for both scattering terms and contact shade.
     vec3 light=vec3(air*(1.-below),sea*below,obscurance(center,viewDepth(z),jitter));
     if(historyWeight>0.){

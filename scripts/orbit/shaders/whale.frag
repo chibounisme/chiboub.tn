@@ -69,7 +69,7 @@ vec3 iris(vec2 uv, vec3 view, float awake) {
     ring*=1.-.86*exp(-sq(23.*(arc-1.88)));
     vec3 gas=textureLod(bands,vec2(.269+.18*disk.x,.5-.335*disk.y),2.2).rgb;
     float shade=sm(-.16,.86,disk.x-.58*disk.y);
-    vec3 planet=gas*gas*vec3(6.51,5.61,4.9)*(.27+shade)+vec3(.14,.65,1.17)*sm(.68,1.,d);
+    vec3 planet=gas*gas*vec3(8.21,6.74,5.3)*(.27+shade)+vec3(.14,.65,1.17)*sm(.68,1.,d);
     sky=mix(sky,planet,sm(1.03,.976,d))+vec3(2.21,1.88,1.41)*ring;
     float fresnel=.025+.82*fifth(1.-sat(dot(view,n)));
     color=mix(color,sky,fresnel);
@@ -229,10 +229,12 @@ void main() {
     float sheen=pow(sat(dot(reflected,normalize(vec3(-.68,.62,.41)))),8.);
     float edge=pow(1.-sat(dot(geom,v)),2.3);
     float glint=sat(dot(reflected,normalize(vec3(.05,.44,.89))));
-    col+=vec3(.34,.43,.57)*pow(glint,21.)*(.084+trail+.16*fine.a)*wet*ao;
+    col+=vec3(.23,.31,.41)*pow(glint,21.)*(.084+trail+.16*fine.a)*wet*ao;
     float bead=sm(.57,.79,.53*fine.r+.31*film.z+.16*mid.b);
-    col+=vec3(.081,.11,.131)*sheen*(.51+large.b+trail*1.6+bead)*ao*wet;
-    col+=(vec3(.083,.13,.19)+warm*.19*sat(dot(-v,lightDir)))*(.42+.58*wrap)*edge*ao;
+    col+=vec3(.068,.095,.115)*sheen*(.51+large.b+trail*1.6+bead)*ao*wet;
+    float back=pow(sat(dot(-v,lightDir)),5.)*sm(-.44,.12,dot(geom,lightDir));
+    vec3 rim=mix(vec3(.048,.086,.141),vec3(.96,.46,.153),back*(1.-immersion));
+    col+=rim*(.42+.58*wrap)*edge*ao;
 
     col*=1.-.31*fold;
     float rise=12.69+.14*(6.98-p.x)+.37*limb*panel.x;
@@ -274,8 +276,8 @@ void main() {
         float rim=exp(-sq(8.1*(r-.74)))*sm(-.28,-.79,center.y);
         col+=mask*(vec3(.91,.93,1.)*(shine+.37*rim)-.61*col);
     }
-    vec3 glow=vec3(.031,.184,.21)*edge*(.35+.65*wrap);
-    glow+=vec3(.11,.32,.31)*shafts*sm(-.18,.78,n.y)*(.58+.42*mid.w);
-    col=mix(air(col,world,-v,d*.51),seaFog(col+glow,-v,d*.23),immersion);
+    vec3 glow=vec3(.054,.28,.31)*edge*(.14+.86*wrap);
+    glow+=vec3(.17,.47,.43)*shafts*sm(.04,.81,n.y)*(.58+.42*mid.w);
+    col=mix(air(col,world,-v,d*.51),seaFog(col*.75+glow,-v,d*.17),immersion);
     frag=vec4(clamp(col,vec3(0.),vec3(15.)),1.);
 }

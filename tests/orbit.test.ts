@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { MathUtils, Matrix4, PerspectiveCamera, Vector2, Vector3 } from 'three';
 import { aim, breachOffset, guide, sprayTime, waveTime, worldTime } from '../scripts/orbit/flight.ts';
-import { eclipseAmount, LENGTH, orbitTime, resolution } from '../scripts/orbit/motion.ts';
+import { eclipseAmount, FPS, LENGTH, orbitTime, resolution } from '../scripts/orbit/motion.ts';
 
 const sizes = [
   [320, 568], [390, 664], [390, 844], [430, 932], [844, 390], [812, 305],
@@ -33,18 +33,19 @@ test('the 30-second flight advances continuously through the score cues', () => 
   assert.equal(waveTime(11), 15.31875);
 });
 
-test('the camera turns and changes focal length gradually at 60 Hz', () => {
+test('the camera turns and changes focal length gradually between frames and shutter samples', () => {
   const camera = new PerspectiveCamera();
   const head = new Matrix4().makeTranslation(1, 5, 0);
   const look = new Vector2();
   for (const aspect of [16 / 9, 390 / 844]) {
     aim(camera, 0, aspect, head, look);
     const last = camera.quaternion.clone();
-    for (let frame = 1; frame <= LENGTH * 60; frame++) {
+    const rate = 2 * FPS;
+    for (let frame = 1; frame <= LENGTH * rate; frame++) {
       const fov = camera.fov;
-      aim(camera, worldTime(frame / 60), aspect, head, look);
-      assert.ok(MathUtils.radToDeg(last.angleTo(camera.quaternion)) < 0.75);
-      assert.ok(Math.abs(camera.fov - fov) < 0.5);
+      aim(camera, worldTime(frame / rate), aspect, head, look);
+      assert.ok(MathUtils.radToDeg(last.angleTo(camera.quaternion)) * rate < 45);
+      assert.ok(Math.abs(camera.fov - fov) * rate < 30);
       last.copy(camera.quaternion);
     }
   }

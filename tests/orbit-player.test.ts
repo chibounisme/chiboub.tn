@@ -131,7 +131,7 @@ it('holds the final frame until manual replay without reloading the world', asyn
   expect(root.dataset.state).toBe('playing');
   tick(0.02);
   tick(1);
-  expect(world.draw.mock.calls.map((call) => call[2])).toEqual([0, 10, 18, 29.99, 30]);
+  expect(world.draw.mock.calls.map((call) => call[2])).toEqual([0, 10, 18, 899 / 30, 30]);
   expect(root.dataset.state).toBe('ended');
   expect(button('start').hidden).toBe(true);
   expect(button('play').ariaLabel).toBe('Replay');
@@ -249,15 +249,25 @@ it('offers a retry for missing WebGL or a failed model load', async () => {
   expect(root.dataset.state).toBe('ready');
 });
 
+it.each([30, 60, 90, 120, 144])('shows each film frame once on a %i Hz display', async (hz) => {
+  const { tick, root } = await setup();
+  for (let i = 0; i < hz * LENGTH; i++) tick(1 / hz);
+  tick(0.001);
+  expect(world.draw.mock.calls.map((call) => call[2])).toEqual(Array.from({ length: 901 }, (_, i) => i / 30));
+  expect(root.dataset.state).toBe('ended');
+});
+
 it('adjusts extra supersampling without slowing the clock or undersampling', async () => {
   const { tick } = await setup();
-  for (let i = 0; i < 432; i++) tick(1 / 60);
+  expect(world.draw.mock.lastCall?.[5]).toBe(1);
+  for (let i = 0; i < 216; i++) tick(1 / 30);
   const high = world.draw.mock.lastCall![5];
-  for (let i = 0; i < 180; i++) tick(1 / 30);
+  for (let i = 0; i < 12; i++) tick(1 / 24);
+  expect(world.draw.mock.lastCall![5]).toBeLessThan(high);
+  for (let i = 0; i < 48; i++) tick(1 / 20);
   const reduced = world.draw.mock.lastCall![5];
   expect(reduced).toBe(1);
-  expect(reduced).toBeLessThan(high);
-  expect(world.draw.mock.lastCall?.[2]).toBeCloseTo(13.2);
+  expect(world.draw.mock.lastCall?.[2]).toBeCloseTo(10.1);
   for (let i = 0; i < 144; i++) tick(1 / 60);
   expect(world.draw.mock.lastCall?.[5]).toBeGreaterThan(reduced);
 });
@@ -291,13 +301,14 @@ it('joins the score after decoding, follows audio time and resumes in sync after
   expect(root.dataset.state).toBe('playing');
   audio.currentTime = 7;
   tick(7);
-  // Web Audio advances in blocks of 128 samples at 48 kHz.
+  // Start between refreshes. Web Audio advances in blocks of 128 samples at 48 kHz.
   for (let frame = 1; frame <= 60; frame++) {
-    const previous = world.draw.mock.lastCall![2];
-    audio.currentTime = 7 + Math.floor(frame * 800 / 128) * 128 / 48000;
-    tick(1 / 60);
-    expect(world.draw.mock.lastCall![2] - previous).toBeCloseTo(1 / 60, 3);
+    audio.currentTime = 7 + Math.floor((frame * 800 - 144) / 128) * 128 / 48000;
+    tick(frame === 1 ? 1 / 60 - 0.003 : 1 / 60);
+    expect(world.draw.mock.lastCall![2]).toBe((210 + Math.floor(frame / 2)) / 30);
   }
+  audio.currentTime = 8;
+  tick(0.003);
   press('m');
   tick(0.5);
   audio.currentTime = 8.5;

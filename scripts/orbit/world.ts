@@ -10,7 +10,7 @@ import {
   droplets, flock, grid, instances, islands, jellyfish, landmarks, noiseTextures, placement, school, seaGrid, sun, trail,
   windSpectrum,
 } from './geometry.ts';
-import { ease, eclipseAmount, orbitTime, resolution } from './motion.ts';
+import { ease, eclipseAmount, FPS, orbitTime, resolution } from './motion.ts';
 import common from './shaders/common.glsl?raw';
 import screenVertex from './shaders/screen.vert?raw';
 import skyFragment from './shaders/sky.frag?raw';
@@ -250,7 +250,8 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     sceneDepth: { value: frame.depthTexture }, scattering: { value: mist.texture },
     history: { value: history.texture }, historyWeight: { value: 0 }, reproject: { value: new THREE.Matrix4() },
     clipRange: { value: new THREE.Vector2(camera.near, camera.near / camera.far) },
-    shutterVP: { value: new THREE.Matrix4() }, paperWhite: { value: 1 }, fadeIn: { value: 0 },
+    shutterVP: { value: new THREE.Matrix4() }, focusDistance: { value: 0 }, grainFrame: { value: 0 },
+    paperWhite: { value: 1 }, fadeIn: { value: 0 },
     viewSize: { value: new THREE.Vector2() }, crossing: { value: 0 }, eclipse: { value: 0 }, reduced: { value: false },
   };
 
@@ -457,8 +458,8 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     uniforms.sprayTime.value = sprayTime(t);
     uniforms.flash.value = reduced
       ? 0
-      : 0.36 * Math.exp(-(((t - 8.2) / 0.106) ** 2)) +
-        1.12 * Math.exp(-(((t - 18.92) / 0.095) ** 2)) + 0.21 * Math.exp(-(((t - 21.15) / 0.22) ** 2));
+      : 0.28 * Math.exp(-(((t - 8.2) / 0.14) ** 2)) +
+        0.46 * Math.exp(-(((t - 18.92) / 0.16) ** 2)) + 0.13 * Math.exp(-(((t - 21.15) / 0.25) ** 2));
     guide(t, uniforms.guide.value);
     animal.visible = t >= 9.8;
     if (animal.visible) {
@@ -482,7 +483,9 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     uniforms.swimmer.value = (t >= 9.8 && t < 13.2) || (t > 21.65 && t < 23.85);
     uniforms.swimDepth.value = Math.min(-1.53, head.matrixWorld.elements[13]);
     uniforms.corneaRay.value.copy(camera.position).applyMatrix4(eyeFrame.copy(head.matrixWorld).invert());
-    uniforms.corneaRay.value.sub(direction.set(3.799, 0.276, 1.29)).normalize();
+    const socket = direction.set(3.799, 0.276, 1.29);
+    uniforms.corneaRay.value.sub(socket).normalize();
+    uniforms.focusDistance.value = -socket.applyMatrix4(head.matrixWorld).applyMatrix4(camera.matrixWorldInverse).z;
     arch!.visible = t < 3.5;
     palace!.visible = t < 7.6;
     city!.visible = t < 24.45;
@@ -513,6 +516,7 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     }
     const crossing = orbitTime(seconds);
     uniforms.fadeIn.value = ease(0.18, 1.6, seconds);
+    uniforms.grainFrame.value = reduced ? 0 : Math.round(seconds * FPS);
     uniforms.crossing.value = crossing;
     uniforms.eclipse.value = eclipseAmount(crossing);
     uniforms.viewSize.value.set(w, h);
@@ -540,9 +544,9 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     const delta = seconds - lastFrame;
     const elapsed = !resized && delta > 0 && delta < 0.1 ? delta : 0;
     animate(t, aspect, reduced, elapsed);
-    if ((t < 12.5 || t > 21.6) && !reduced) {
-      // A fixed exposure keeps motion blur independent of refresh rate and replay history.
-      aim(shutter, worldTime(seconds - 1 / 120), aspect, head.matrixWorld, look);
+    if (!reduced) {
+      // A 180° shutter exposes for half a film frame, even if a render was late.
+      aim(shutter, worldTime(seconds - 0.5 / FPS), aspect, head.matrixWorld, look);
       uniforms.shutterVP.value.copy(previousVP).invert().premultiply(shutter.matrixWorldInverse).premultiply(shutter.projectionMatrix);
     }
     uniforms.focal.value = h * camera.projectionMatrix.elements[5] * 0.5;
