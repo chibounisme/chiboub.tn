@@ -1,4 +1,4 @@
-export const LENGTH = 69;
+export const LENGTH = 30;
 
 export function ease(a: number, b: number, x: number) {
   const p = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -6,7 +6,10 @@ export function ease(a: number, b: number, x: number) {
 }
 
 export function orbitTime(seconds: number) {
-  return (seconds > LENGTH / 2 ? seconds - LENGTH : seconds) * 0.86;
+  const time = seconds > LENGTH / 2 ? seconds - LENGTH : seconds;
+  // Match the speed and acceleration of the held eclipse at both ends.
+  const remaining = Math.max(0, 1 - Math.abs(time) / 1.9);
+  return time * 1.56 * (1 - remaining ** 3) ** 2;
 }
 
 export function eclipseAmount(s: number) {

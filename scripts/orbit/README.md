@@ -1,21 +1,22 @@
 # Reverse Tide
 
-The unlisted `/orbit/` page is a 69-second flight rendered in WebGL 2. Choose **Play with sound** or **Play muted** after the scene loads. Move the mouse or drag to look around. Space pauses or resumes, M toggles sound and F toggles fullscreen when available. The final eclipse holds for replay. The flight includes motion and lightning. Reduced motion disables the eclipse zoom, pointer steering, lightning and camera blur.
+The unlisted `/orbit/` page is a 30-second flight rendered in WebGL 2. Choose **Play with sound** or **Play muted** after the scene loads. Move the mouse or drag to look around. Space pauses or resumes, M toggles sound and F toggles fullscreen when available. The final eclipse holds for replay. The flight includes motion and lightning. Reduced motion disables the eclipse zoom, pointer steering, lightning and camera blur.
 
 The [player](./main.ts) shows the opening frame while Three.js downloads the scene, decodes the meshes and prepares the GPU. The [clock](./clock.ts) starts only after a choice. With sound enabled, Web Audio drives playback. Hiding the tab pauses the scene and score together.
 
 ## Timing
 
-The [camera](./flight.ts) interpolates position, target, bank and lens angle with cubic splines. The whale follows a ballistic arc through the airborne part of its jump. A time curve stretches the apex for the eye close-up. The ocean swell runs on a separate, steady time scale.
+The [camera](./flight.ts) interpolates position, target, bank and lens angle with cubic splines. The whale follows a ballistic arc. As time slows near the apex, the camera follows the eye without copying the head's rotation. The ocean swell runs at a steady rate. The [eclipse](./motion.ts) eases out of and back into the same still frame.
 
 | Time | Action and sound |
 | --- | --- |
-| 0–18 s | The eclipse gives way to the arch. Gulls cross the flight path and the dial sounds as its lamps come on. |
-| 18–33 s | Lightning at 22.5 s precedes thunder. The camera skims the curl, then climbs above the foam to reveal the whale. |
-| 33–45 s | The breach leads into the eye at 39 s. The fin hits first, followed by the body, head and tail. |
-| 45–69 s | The surface mix recedes on the dive at 51.6 s. The camera follows the whale and jellyfish back to the eclipse. |
+| 0–7.85 s | The coast appears at 1.27 s. The camera clears the arch at 4.12 s and passes through the illuminated dial at 7.85 s. |
+| 7.85–14.6 s | Lightning at 9.9 s precedes the breaking wave at 11 s. The whale appears below the foam at 12.7 s. |
+| 14.6–19.52 s | The whale breaches, blinks at 17.73 s and opens its eye at 18 s. |
+| 19.52–23.72 s | The fin touches down at 19.52 s. Lightning follows at 19.6 s, the body lands at 20.71 s and the tail hits at 20.99 s. |
+| 23.72–30 s | The camera dives at 23.72 s. The last jellyfish dissolves into the eclipse from 27.09 to 28.83 s. |
 
-The stereo mix in `media/tide.mp3` contains 3,312,000 samples per channel at 48 kHz. It measures −17.1 LUFS integrated with a −1.7 dBTP peak. Sound loads on demand. The silent path uses the same timeline.
+The stereo mix in `media/tide.mp3` contains 1,440,000 samples per channel at 48 kHz. It measures −18.0 LUFS integrated with a −3.7 dBTP peak. Sound loads on demand. The silent path uses the same timeline.
 
 ## Global illumination
 
@@ -57,4 +58,4 @@ The planets use the [Cassini map of Jupiter](https://science.nasa.gov/photojourn
 
 [Poly Haven](https://polyhaven.com/license) provided the [sky](https://polyhaven.com/a/industrial_sunset_puresky), [fir needles](https://polyhaven.com/a/fir_sapling_medium), [rock material](https://polyhaven.com/a/cliff_side), [first cliff scan](https://polyhaven.com/a/coastal_cliff_01), [second cliff scan](https://polyhaven.com/a/coastal_cliff_02), [coastal rocks](https://polyhaven.com/a/coast_rocks_05), [metal wear](https://polyhaven.com/a/rusty_metal_03) and [masonry](https://polyhaven.com/a/rustic_stone_wall_02). The unrigged [humpback whale](https://grab3d.com/models/animals/humpback-whale/) came from Grab3D.
 
-The score uses [Versilian Studios’ VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE). The location mix includes [humpback song by Spyrogumas](https://commons.wikimedia.org/wiki/File:Humpbackwhale2.ogg), [surf by HarmonicMess](https://freesound.org/people/HarmonicMess/sounds/838666/), [a splash by roboroo](https://freesound.org/people/roboroo/sounds/436792/), [bubbles by thaighaudio](https://freesound.org/people/thaighaudio/sounds/349884/), [a bell by Sojan](https://freesound.org/people/Sojan/sounds/353233/), [gulls by nigelcoop](https://freesound.org/people/nigelcoop/sounds/75195/) and [thunder by Fission9](https://freesound.org/people/Fission9/sounds/505113/).
+The [soundtrack notes](./sound-plan.md) cover the string score, scene cues and recordings from the University of Iowa, the National Park Service and Freesound.
