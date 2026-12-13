@@ -10,7 +10,7 @@ flat out vec3 source,impact;
 
 void main(){
 #ifdef DROPS
-    float visible=sm(88.,63.,length(origin.xz-eye.xz))*sm(23.8,23.51,t);
+    float visible=sm(156.,106.,length(origin.xz-eye.xz));
     if(visible<=0.){
         gl_Position=vec4(2.,2.,2.,1.);
         gl_PointSize=1.;
@@ -36,7 +36,7 @@ void main(){
         vec2 drift=(pool.xz-origin.xz+wind*(2.*h*(1.+gust)-1.))/flight;
         velocity=vec3(drift.x,-9.81*h*flight,drift.y);
     }else{
-        float life=.56+.82*seed.z;
+        float life=.41+.57*seed.z;
         float phase=fract(start+swellTime/life);
         float age=phase*life;
         vec2 current=(pool.xz-origin.xz+wind)/flight;
@@ -53,13 +53,14 @@ void main(){
         if(position.z>.79){
             mist=1.+r*83.;
             p.xz+=wind*age*age*(1.16+seed.y);
-            height=mix(height,.24+.77*age,seed.y)+.7*age*seed.z;
-            size=.51+2.11*age+.8*r;
-            fade*=.042*sm(5.23,.97,length(p.xz-pool.xz));
+            height=mix(height,.19+.52*age,seed.y)+.39*age*seed.z;
+            size=.31+1.28*age+.49*r;
+            fade*=.012*sm(3.61,.69,length(p.xz-pool.xz));
         }
         p.y+=height;
     }
     spray(p,velocity*sprayShutter.x,size,fade*visible,mist);
+    if(mist>0.)light.rgb*=vec3(.47,.65,.82);
 #else
     source=origin;
     impact=pool;

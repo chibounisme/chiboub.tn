@@ -19,7 +19,7 @@ void main(){
     if(chord<=0.)discard;
 
     float glow=pow(sat(dot(ray,lightDir)),8.);
-    vec3 ambient=irradiance(q,vec3(0,1,0)).rgb+vec3(.069,.078,.091)+flash*lightBlue;
+    vec3 ambient=irradiance(q,vec3(0,1,0)).rgb+vec3(.069,.078,.091);
     vec3 key=mix(warm,vec3(1.),.31)*(.31+.78*glow)*sunlightFraction;
     float stride=chord/14.;
     vec3 scattering=vec3(0.);
@@ -62,5 +62,5 @@ void main(){
     }
     float alpha=1.-through;
     if(alpha<.003)discard;
-    frag=vec4(air(scattering/alpha,q,ray,d),alpha*sm(23.8,23.51,t));
+    frag=vec4(air(scattering/alpha,q,ray,d),alpha);
 }

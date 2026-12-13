@@ -1,14 +1,13 @@
 uniform mat4 joints[17];
 uniform sampler2D coast,displacement;
 
-float rockDistance(vec3 p) {
-    vec3 banks=textureLod(coast,(p.xz+96.)/vec2(192.,384.),0.).rgb;
-    return mix(banks.g,p.y<0.?banks.r:banks.b,sat(abs(p.y)));
+float shelter(vec2 p){
+    return sm(71.,43.,length((p-vec2(-10.,25.))*vec2(1.,.45)));
 }
 
-vec3 wave(vec2 at,vec2 dir,float lengthM,float amplitude,float offset,inout vec3 dx,inout vec3 dz) {
+vec3 wave(vec2 at,vec2 dir,float lengthM,float amplitude,float phase0,float clock,inout vec3 dx,inout vec3 dz){
     float k=2.*PI/lengthM;
-    float phase=dot(dir,at)*k-sqrt(9.81*k)*swellTime+offset;
+    float phase=dot(dir,at)*k-sqrt(9.81*k)*clock+phase0;
     float height=amplitude*sin(phase);
     float roll=amplitude*cos(phase);
     vec3 slope=k*vec3(-dir.x*height,roll,-dir.y*height);
@@ -17,20 +16,24 @@ vec3 wave(vec2 at,vec2 dir,float lengthM,float amplitude,float offset,inout vec3
     return vec3(dir.x*roll,height,dir.y*roll);
 }
 
-vec3 sea(vec2 rest,out vec3 dx,out vec3 dz){
-    vec3 pos=vec3(rest.x,0.,rest.y);
+vec3 swells(vec2 rest,float clock,float scale,out vec3 dx,out vec3 dz){
     dx=vec3(1,0,0);
     dz=vec3(0,0,1);
+    vec3 pos=vec3(rest.x,0.,rest.y);
+    pos+=wave(rest,vec2(.44,.9),47.,.455*scale,.7,clock,dx,dz);
+    pos+=wave(rest,vec2(-.41,.91),34.,.29*scale,3.6,clock,dx,dz);
+    pos+=wave(rest,vec2(.81,.59),25.,.21*scale,1.7,clock,dx,dz);
+    pos+=wave(rest,vec2(-.08,1.),18.,.17*scale,4.4,clock,dx,dz);
+    return pos;
+}
+
+vec3 sea(vec2 rest,out vec3 dx,out vec3 dz){
     float distanceXZ=length(rest-eye.xz);
-    float swell=sm(280.,58.,distanceXZ);
-    if(swell>0.){
-        pos+=wave(rest,vec2(.44,.9),47.,.455*swell,.7,dx,dz);
-        pos+=wave(rest,vec2(-.41,.91),34.,.29*swell,3.6,dx,dz);
-        pos+=wave(rest,vec2(.81,.59),25.,.21*swell,1.7,dx,dz);
-        pos+=wave(rest,vec2(-.08,1.),18.,.17*swell,4.4,dx,dz);
-        float lod=log2(max(1.,distanceXZ*.047));
-        pos+=(textureLod(displacement,rest/wavePeriods.x,lod).xyz-.5)*swell;
-    }
+    float range=sm(280.,95.,distanceXZ);
+    float lee=shelter(rest);
+    vec3 pos=swells(rest,swellTime,range*mix(1.,.6,lee),dx,dz);
+    float lod=log2(max(1.,distanceXZ*.047));
+    pos+=(textureLod(displacement,rest/wavePeriods.x,lod).xyz-.5)*range*mix(1.,.5,lee);
     return pos;
 }
 
@@ -41,144 +44,180 @@ float surfaceHeight(vec2 at){
     return sea(rest,dx,dz).y;
 }
 
-float runup(vec3 p, inout vec3 dx, inout vec3 dz) {
+float rockDistance(vec3 p){
+    vec3 banks=textureLod(coast,(p.xz+96.)/vec2(192.,384.),0.).rgb;
+    return mix(banks.g,p.y<0.?banks.r:banks.b,sat(abs(p.y)));
+}
+
+float runup(vec3 p,inout vec3 dx,inout vec3 dz){
     float wash=sm(.43,.04,rockDistance(p));
     if(wash<=0.)return 0.;
     float eddy=fbm(p.xz*.67+swellTime*vec2(.17,-1.18))-.5;
-    float lift=.15+.32*sm(-.48,.87,p.y)+.65*eddy;
-    lift*=sm(65.,41.,length(p.xz-eye.xz))*sm(8.,6.9,t)*sm(62.,69.,p.z)*sm(280.,271.,p.z);
+    float lift=(.13+.29*sm(-.48,.87,p.y)+.65*eddy)*(1.-.56*shelter(p.xz));
     dx.y+=(sm(.43,.04,rockDistance(p+vec3(.375,0.,0.)))-wash)*lift/.375;
     dz.y+=(sm(.43,.04,rockDistance(p+vec3(0.,0.,.375)))-wash)*lift/.375;
     return lift*wash;
 }
 
-float ridgeX(float z,float time){
-    return 10.46-.017*(z-37.)-6.88*(time-15.31875)+.49*sin(z*.276+.42)+.67*(fbm(vec2(z*.24,4.))-.5);
+const vec2 divePoint=vec2(-30.,25.);
+const vec2 jaw=vec2(-2.,0.);
+const vec2 finStart=vec2(3.24,-3.05);
+const vec2 finSpan=vec2(1.39,2.54);
+const float emergence=25.439;
+const float finContact=27.0;
+const float landing=27.459;
+
+vec2 pectoral(float u){
+    return finStart+finSpan*vec2(u,u*(2.-u));
 }
 
-float breakerPhase(float z,float time){
-    vec2 crosswind=textureLod(noiseField,vec2(.0038*z,.074),.6).ba-.5;
-    return time-15.291-.033*(z-36.)+.17*crosswind.x+.09*crosswind.y;
+vec2 flank(float x){
+    return vec2(x,-.55-.10*(x-5.39)+.24*sm(4.3,.5,x));
 }
 
-vec2 curve(float u,vec2 a,vec2 b,vec2 c,vec2 d){
-    float v=1.-u;
-    return v*v*(v*a+3.*u*b)+u*u*(3.*v*c+u*d);
+float entryTime(float x){
+    return landing+.068*sm(5.39,9.65,x)+.24*sm(5.39,.5,x);
 }
 
-// A material coordinate runs from the trough, under the lip and over the falling crest.
-vec2 barrel(float u,float fall){
-    vec2 toe=vec2(-.45,.048);
-    vec2 face=vec2(-.173,.738);
-    vec2 lip=vec2(-1.04-.179*fall,.83-.96*fall*fall);
-    vec2 cap=vec2(-.53,1.115-.132*fall);
-    vec2 back=vec2(1.48,.47);
-    if(u< -1.53)return curve((u+3.5)/1.97,vec2(-3.5,0.),vec2(-2.84,0.),vec2(-1.18,-.18),toe);
-    if(u< -.65)return curve((u+1.53)/.88,toe,vec2(-.124,.15),vec2(-.019,.455),face);
-    if(u<0.)return curve(1.+u/.65,face,vec2(-.31,.99),lip+vec2(.175,.36+.34*fall),lip);
-    if(u<.145)return curve(u/.145,lip,lip-vec2(.036,.087),lip-vec2(.073,.081),lip+vec2(-.081,.006));
-    if(u<.78)return curve((u-.145)/.635,lip+vec2(-.081,.006),lip+vec2(-.129,.47+.41*fall),cap-vec2(.351,0.),cap);
-    if(u<2.14)return curve((u-.78)/1.36,cap,cap+vec2(.721,0.),vec2(.81,.722),back);
-    return curve((u-2.14)/2.86,back,vec2(2.55,.063),vec2(4.05,0.),vec2(5.,0.));
+vec2 advance(float elapsed){
+    return vec2(1.46,.15)*(1.-exp(-elapsed))+.12*elapsed;
 }
 
-vec4 breaker(vec2 p,float time){
-    float z=p.y;
-    float phase=breakerPhase(z,time);
-    float area=sm(7.,8.94,t)*sm(11.39,10.01,t)*sm(-9.,22.,z)*sm(61.,47.,z);
-    float u=(p.x-ridgeX(z,time))/5.85;
-    float crossSea=sm(-41.,-19.,p.x)*exp(-sq((p.x+11.4-6.7*phase+.21*(z-34.))*.153));
-    vec4 q=vec4(.0,1.96*crossSea,0.,.0);
-    if(u> -3.5 && u<5.){
-        vec2 st=vec2(p.x+phase*6.7,z-phase);
-        float swell=textureLod(noiseField,st*.0041,1.).b-.5;
-        float chop=textureLod(noiseField,st*.016,1.).a-.5;
-        float overturn=sm(-.49,-.04,phase);
-        float fall=sm(-.17,.38,phase);
-        float broken=sm(.283,.685,phase);
-        float peak=exp(-sq(u*.827));
-        vec2 stand=vec2(u-.36*peak,peak*.84);
-        vec2 profile=mix(stand,barrel(u,fall),overturn);
-        float lip=exp(-sq((u-.095)*4.92));
-        float crest=exp(-sq((u-.35)*1.21));
-        float scale=1.+.099*sin(.328*z+.71)+.156*swell;
-        vec2 move=profile-vec2(u,0.);
-        move.y*=scale;
-        move+=vec2(-.127,.16)*crest*(swell+.52*chop);
-        vec2 fray=textureLod(noiseField,vec2(z,phase*2.)*.028,.63).ba-.5;
-        float spray=fray.x;
-        float ripple=textureLod(noiseField,vec2(z*2.1,p.x+phase*4.7)*.018,.9).a-.5;
-        move+=lip*vec2(-.18,.36)*(swell+chop+spray)*overturn;
-        move+=crest*vec2(-.092,.104)*(spray+ripple);
-        move+=lip*vec2(.14,-.21)*(fray.y+.43*ripple)*overturn;
-        vec2 white=vec2(-.46,.25+.52*swell+.33*chop+.16*ripple)*exp(-sq((u+.27)*.88));
-        q.xy+=5.85*mix(move,white,broken);
-        q.z+=crest*(.26*sin(1.24*z)+.41*swell+.12*chop);
-        float impact=exp(-sq((u+2.13+.72*chop+.39*ripple)*1.72))*sm(.114,.31,phase)*sm(1.27,.54,phase);
-        q.y+=impact*(.64+2.42*chop+1.42*ripple);
-        q.x-=impact*.87;
-        q.w=(lip+.17*crest)*overturn*(1.-broken)*(.57+1.7*swell+1.18*chop+.92*spray+1.26*fray.y);
-        q.w+=.78*impact+broken*exp(-sq((u+.68+2.1*chop)*.72))*(.46+1.6*chop+.83*ripple);
-    }
-    return q*area;
+float reach(float x,float age,float side){
+    float beam=.36+.91*sm(.5,4.,x)*sm(10.15,7.7,x);
+    float lead=side*(.84+.21*side)*sm(0.,.34,age);
+    return beam*sm(-.046,.18,age)+age*(2.29+1.37*exp(-1.6*age))+lead;
 }
 
-vec4 impulse(vec2 delta,float age,vec2 eddy){
-    if(age<=0. || age>3.6)return vec4(0.);
+float crestShift(float travel){
+    return -.16+.51*sm(.08,.67,travel)-1.86*sm(.63,1.09,travel);
+}
+
+vec2 reboundCenter(float elapsed){
+    return vec2(6.73-1.81*sm(1.23,1.93,elapsed),-.46+.43*sm(1.15,1.63,elapsed));
+}
+
+vec4 surfacing(vec2 p,float time){
+    vec3 head=(joints[1]*vec4(3.9,1.018,0.,1.)).xyz;
+    vec3 back=(joints[3]*vec4(-2.,1.07,0.,1.)).xyz;
+    vec3 tail=(joints[8]*vec4(-6.43,.1,0.,1.)).xyz;
+    vec2 axis=head.xz-back.xz;
+    float u=sat(dot(p-back.xz,axis)/max(.01,dot(axis,axis)));
+    vec3 spine=mix(back,head,u);
+    vec2 delta=p-spine.xz;
     float r=length(delta);
-    vec2 dir=delta/max(.42,r);
-    float strength=sm(0.,.32,age)*sm(3.6,.39,age);
-    float front=r-.68-3.71*age+.61*sin(dot(delta,vec2(.53,1.21)))+2.03*eddy.x;
-    float lip=exp(-sq(front*.77))*strength;
-    float swell=(.46+1.04*eddy.x+1.37*eddy.y)*lip;
-    float chop=sin(front*2.96)*exp(-sq(front*.32))*strength;
-    vec2 shift=dir*(.19*swell+.067*chop);
-    float height=swell+.14*chop-.41*exp(-sq(r*.48))*strength;
-    float air=exp(-sq((front+.48)*.56))*strength*(.51+1.22*eddy.x+1.36*eddy.y);
-    return vec4(shift.x,height,shift.y,air);
+    vec2 eddy=textureLod(noiseField,p*.012-.004*time,1.).ba-.5;
+    float bow=sm(-.64,.26,spine.y)*exp(-sq((r-.78+.92*eddy.x)*1.8));
+    float age=time-2.;
+    float crest=length(p-vec2(-31.69,28.21))-1.04-1.33*age+.59*eddy.y;
+    float ripple=sm(-.29,.29,age)*exp(-.43*max(0.,age)-sq(crest*.84));
+    vec2 edge=(joints[8]*vec4(0.,0.,1.,0.)).xz;
+    vec2 fluke=p-tail.xz-edge*clamp(dot(p-tail.xz,edge),-1.88,1.88);
+    float liftOff=sm(5.84,6.58,time)*sm(7.33,6.86,time);
+    float sink=sm(8.39,8.74,time);
+    vec2 stem=p-tail.xz+vec2(-edge.y,edge.x)*.87*sm(8.44,7.55,time);
+    float wake=(.56*liftOff+sink)*exp(-sq(length(fluke+.49*eddy)*1.63));
+    wake+=sm(6.27,6.94,time)*sm(8.84,8.44,time)*exp(-sq(length(stem)*1.93));
+    float lift=.14*bow+.097*ripple*cos(crest*3.7)+wake*(.086+.31*eddy.x);
+    float air=bow*(.41+.92*eddy.y)+.19*ripple+wake*(.91+1.24*eddy.x);
+    return vec4(.37*bow*delta.x,lift,.37*bow*delta.y,max(0.,air));
 }
 
-// Horizontal drift, height and the fraction of the crest breaking into foam.
-vec4 punch(vec2 p) {
+// XZ carries the foam back to its material coordinates. Y is the water height at the skin.
+vec4 disturbance(vec2 p,float time){
+    if(time<10.)return surfacing(p,time);
     vec4 q=vec4(0.);
-    float a=action();
-    float roll=0.;
-    if(a>0.)roll=sin(swellTime*1.8+.39*p.y+p.x*.32)*.72+cos(p.y*1.28-swellTime*.42)*.25;
-    if(t<11.62 && p.y> -9.)q=breaker(p,swellTime);
-    if(t>11.05&&a>0.){
-        float radius=length(p+vec2(0.,1.))-19.+sin(p.y*.195)*2.;
-        q.y+=a*sm(6.,-6.,p.y)*exp(-.04*sq(radius))*(.85+.91*roll+.65*(fbm(p*.97)-.5))*sm(11.05,13.,t);
+    float rise=time-emergence;
+    if(rise<-.77||time>landing+13.)return q;
+    vec2 st=p-vec2(.31,.12)*rise;
+    vec2 eddy=textureLod(noiseField,st*.007,1.).ba-.5;
+    vec2 chop=textureLod(noiseField,st*.023+.031*eddy,.95).ba-.5;
+    if(rise<6.){
+        vec2 delta=p-jaw-vec2(4.24,-.88)*min(rise,0.);
+        delta+=vec2(.28,-.28)*sm(0.,.26,rise);
+        delta*=vec2(.81,1.);
+        float r=length(delta);
+        vec2 dir=delta/max(.31,r);
+        float age=max(0.,rise);
+        float front=r-.78-2.18*age+1.39*eddy.x+.61*chop.y+.21*dir.y;
+        float bow=sm(-.77,.03,rise)*sm(.48,.04,rise)*exp(-sq(.59*r));
+        float crest=exp(-sq(front*1.27))*sm(0.,.22,rise)*exp(-1.09*age);
+        float skirt=sm(0.,.23,rise)*sm(1.85,1.06,rise)*exp(-sq((r-1.28+eddy.y)*1.29));
+        float wash=sm(.04,.49,rise)*sm(6.,.39,rise)*sm(.9,-1.9,front)*exp(-.047*r*r);
+        q.y=.10*bow+crest*(.48+.85*eddy.y)+skirt*(.41+1.17*chop.x)-.19*wash;
+        q.w=.78*crest+1.12*skirt+wash*(.73+1.47*eddy.x+1.32*chop.y);
+        q.xz=dir*.51*crest+.31*wash*delta+.74*wash*eddy;
     }
-    if(t>12. && t<19.2){
-        float age=sprayTime-12.16;
-        vec2 diff=(p-vec2(-2.93,.17))*vec2(.76,1.);
-        float dist=length(diff);
-        vec2 dir=diff/max(.1,dist);
-        float eddy=fBm(p*.64+vec2(age*.16,.5))-.5;
-        float arc=sin(4.*dir.y+dir.x*3.7)+.63*cos(dir.y*9.-dir.x*4.2);
-        float base=sm(12.,12.86,t)*sm(14.1,13.2,t)*exp(-sq(dist*.48));
-        float front=dist-1.31-max(0.,age)*2.35+2.03*eddy+.36*arc;
-        float swell=sm(0.,.54,age)*sm(19.2,13.49,t);
-        float curl=exp(-sq(front*.94))*swell*(.84+.26*arc+.7*eddy);
-        float ripple=sin(3.2*front)*exp(-sq(front*.38))*swell;
-        q.xz+=dir*(.3*curl+.08*ripple);
-        q.y+=.6*base+curl*(.36+.28*dir.x+1.96*eddy)+.157*ripple;
-        q.w+=.31*base+curl*(.37+1.29*eddy+.23*roll)+.29*swell*exp(-sq((front+.55)*.51));
+    if(time>26.55&&time<33.34){
+        float u=clamp((p.x+5.)/3.,-.25,2.43);
+        vec2 delta=p-vec2(-5.+3.*u,-.69+1.26*u+2.43*(1.-exp(-2.47*u)));
+        float age=time-27.-u;
+        float trail=sm(-.19,.13,age)*sm(3.9,.13,age)*exp(-sq(length(delta+eddy)*(1.43-.21*age)));
+        q.y+=trail*(.12+.73*chop.y);
+        q.w+=trail*(.93+1.43*eddy.y+1.32*chop.x);
+        q.xz+=trail*(.28*delta+.48*chop);
     }
-    if(t>18.85 && t<21.54){
-        vec2 fin=p-mix(vec2(4.1,-1.9),vec2(5.7,-.2),sm(18.85,20.16,t));
-        float splash=sm(18.85,19.39,t)*sm(21.54,20.,t)*exp(-.74*dot(fin,fin));
-        q.y+=.36*splash;
-        q.w+=.85*splash;
+    if(time>finContact&&time<finContact+3.45){
+        float u=sat(dot(p-finStart,finSpan)/dot(finSpan,finSpan));
+        vec2 axis=finSpan*vec2(1.,2.-2.*u);
+        u=sat(u+dot(p-pectoral(u),axis)/dot(axis,axis));
+        float age=time-finContact-.45*u;
+        vec2 delta=p-pectoral(u);
+        float r=length(delta);
+        float front=r-.21-2.31*age+.74*eddy.x;
+        float wave=sm(0.,.091,age)*sm(1.16,.13,age)*exp(-sq(1.87*front));
+        q.y+=wave*(.31+.99*chop.y);
+        q.w+=1.14*wave+.71*sm(0.,.2,age)*sm(3.,.32,age)*sm(.47,-.8,front)*exp(-r*r);
+        q.xz+=.34*wave*delta;
     }
-    if(t>19.97 && t<24.){
-        float age=t-20.;
-        vec2 eddy=textureLod(noiseField,p*.006+age*vec2(-.003,.001),.91).ba-.5;
-        eddy+=.57*(textureLod(noiseField,p*.014-.003*age,.95).ba-.5);
-        q+=impulse(p-vec2(6.2,-.1),age,eddy);
-        q+=.84*impulse(p-vec2(9.49,-.21),age-.067,eddy.yx);
-        q+=.86*impulse(p-vec2(2.19,.22),age-.205,-eddy.yx);
-        q+=.67*impulse(p-vec2(-1.57,2.35),age-.39,-eddy);
-    }
+    if(time<=landing)return q;
+    float elapsed=time-landing;
+    vec2 drift=advance(elapsed);
+    float x=clamp(p.x-drift.x,.5,9.65);
+    float age=time-entryTime(x);
+    if(age<=0.)return q;
+    vec2 delta=p-drift-flank(x);
+    float r=length(delta);
+    vec2 dir=delta/max(.18,r);
+    float load=(.42+.58*sm(.5,3.7,x))*(.83+.32*dir.y)*exp(-sq(.87*delta.x));
+    vec2 bore=textureLod(noiseField,.018*(delta-dir*min(2.,age)*1.71+vec2(x,0.)),1.26).ba-.5;
+    float rough=1.48*eddy.x+1.67*bore.y+1.12*chop.y+.28*sin(1.74*x+2.2*dir.y);
+    float front=r-reach(x,age,dir.y)+rough*sm(0.,.51,age);
+    float push=.57*sm(0.,.31,age)*exp(-.96*age);
+    float ridge=exp(-sq(front*mix(.94,1.55,sm(-.71,.41,front))))*push*load;
+    float face=sm(.83,-.21,front)*sm(-3.5,-.68,front)*push*load;
+    float fold=sin(3.72*front+1.93*eddy.x)*exp(-sq(front*.46))*push*load;
+    float trough=sm(.04,.28,age)*sm(1.07,.34,age)*exp(-sq(r*.61));
+    vec2 roll=textureLod(noiseField,vec2(x,front-1.21*age)*.047+.018*bore,1.).ba-.5;
+    // The dense front rolls back toward the shoulder as the entry cavity closes.
+    float travel=max(0.,elapsed-.071);
+    float collapse=sm(.63,1.09,travel);
+    float center=7.34+.12*sm(.11,.62,travel)-1.52*collapse;
+    float lip=front-crestShift(travel)+.61*bore.y+.56*roll.y;
+    float span=x-center;
+    float peak=exp(-sq(span*.46)-sq(sq(span*.53))-sq(lip*1.56));
+    float curl=exp(-sq((span+1.76)*1.09)-sq((lip-.83+.71*roll.x)*1.54));
+    float lift=max(0.,travel*(6.43-4.83*travel))*max(0.,dir.y)*exp(-sq(delta.x))*sm(-.009,.17,travel);
+    float crest=lift*mix(peak,.75,curl);
+    float apron=lift*exp(-sq(span*.46)-sq((lip-.56)*.89));
+    vec2 churn=textureLod(noiseField,vec2(.022*x,.019*front+.014*age),1.).rg-.5;
+    float rebound=sm(1.15,1.63,elapsed)*sm(2.33,1.69,elapsed);
+    vec2 hollow=p-reboundCenter(elapsed);
+    rebound*=exp(-sq(length((hollow+chop+.83*churn)*vec2(1.06,1.38))));
+    q.y+=ridge*(.83+1.53*eddy.y+1.52*bore.x+1.72*roll.y)+face*(.58+2.41*chop.x)+.17*fold-.34*trough;
+    q.y+=crest*clamp(.823+1.11*roll.x+.45*chop.x+.97*churn.x,.52,.987)+rebound*(1.24+1.47*chop.y+.87*churn.y);
+    float wash=sm(.02,.43,age)*exp(-age*(.27+.62*eddy.y))*sm(13.,8.,age);
+    float trail=sm(.71,-1.39,front)*sm(4.24+1.87*age,1.29,r+rough*1.86);
+    float wake=wash*trail*max(0.,1.24+3.31*eddy.y+3.13*chop.x);
+    float washEdge=sm(.43,1.56,age)*sm(5.31,2.08,age)*max(0.,dir.y)*exp(-sq(.43*delta.x));
+    washEdge*=sm(1.21,-.27,front)*sm(-4.13,-.76,front)*max(0.,.82+3.11*bore.x+2.62*roll.y+1.48*eddy.x);
+    q.y+=washEdge*(.126+.52*roll.x-.41*chop.y);
+    q.w+=crest*(.67+2.13*chop.x)+apron*(.46+1.31*churn.y)+1.36*rebound+1.16*washEdge;
+    q.w+=ridge*(2.67+2.47*roll.x)*sm(1.39,.45,front)*sm(2.54,.76,age)+face*1.34+wake;
+    q.xz+=dir*(.46*ridge+crest*(.41-.69*collapse))+.68*hollow*rebound+trail*wash*(drift+delta*.33+eddy*2.67);
     return q;
+}
+
+vec4 punch(vec2 p){
+    return disturbance(p,t);
 }
