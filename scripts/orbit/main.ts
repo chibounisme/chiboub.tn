@@ -21,7 +21,9 @@ export function mountOrbit() {
   const events = new AbortController();
   const { signal } = events;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const clock = flightClock(signal, () => interrupt('Sound interrupted.'));
+  const clock = flightClock(signal, () => {
+    if (soundLoad || pending === true || (audible && playback === 'playing')) interrupt('Sound interrupted.');
+  });
   fullscreen.hidden = !document.fullscreenEnabled || !root.requestFullscreen;
 
   let world: Awaited<ReturnType<typeof createWorld>> = null;
@@ -29,6 +31,7 @@ export function mountOrbit() {
   let soundLoad: AbortController | undefined;
   let playback: 'ready' | 'playing' | 'paused' | 'ended' = 'ready';
   let pending: boolean | undefined;
+  let resumeAfterSound = false;
   let audible = false;
   let stage = '';
   let sceneError = '';
@@ -96,10 +99,14 @@ export function mountOrbit() {
     pending = undefined;
   }
 
-  function hold(seconds?: number) {
+  function freeze(seconds = clock.time()) {
     cancelAnimationFrame(frame);
     frame = 0;
-    clock.pause(seconds);
+    clock.pause(seconds * FPS - presented > FPS ? presented / FPS : seconds);
+  }
+
+  function hold(seconds?: number) {
+    freeze(seconds);
     if (playback === 'playing') playback = 'paused';
   }
 
@@ -138,6 +145,7 @@ export function mountOrbit() {
     if (w === width && h === height && density === devicePixelRatio && reduced === motion.matches) return false;
     width = w;
     height = h;
+    supersampling = fallback || !w || !h ? 1 : Math.min(2, Math.max(1, Math.sqrt(1920 * 1080 / (w * h))));
     density = devicePixelRatio;
     reduced = motion.matches;
     return true;
@@ -146,7 +154,7 @@ export function mountOrbit() {
   function paint(index: number) {
     if (!world) return false;
     try {
-      world.draw(width, height, index / FPS, 0, 0, supersampling, reduced);
+      world.draw(width, height, index / FPS, supersampling, reduced);
       presented = index;
       return true;
     } catch {
@@ -209,6 +217,7 @@ export function mountOrbit() {
     soundError = '';
     if (run) pending = withSound;
     if (withSound) {
+      resumeAfterSound = run;
       const request = new AbortController();
       soundLoad = request;
       update();
@@ -229,20 +238,22 @@ export function mountOrbit() {
   function togglePlayback() {
     if (playback === 'ready') return;
     if (playback === 'playing' || soundLoad) interrupt();
-    else void choose(audible || !!soundError);
+    else if (soundError) void choose(true, resumeAfterSound);
+    else void choose(audible);
   }
 
-  function toggleSound() {
-    if (soundLoad || soundError) void choose(false);
+  function toggleSound(resumeMuted = false) {
+    if (soundLoad || soundError) void choose(false, resumeMuted);
     else void choose(!audible, playback === 'playing');
   }
 
-  function report(message: string, mb?: number) {
+  function report(message: string, mb?: number, compact?: boolean) {
     if (message !== stage) {
       stage = message;
       update();
     }
-    download.textContent = mb ? `${mb} MB` : '';
+    const total = compact ? download.dataset.compact : download.dataset.mb;
+    download.textContent = mb ? `${mb} of ${total} MB` : '';
   }
 
   async function load(): Promise<void> {
@@ -255,8 +266,8 @@ export function mountOrbit() {
     try {
       const { createWorld } = await import('./world.ts');
       if (signal.aborted) return;
-      const scene = await createWorld(canvas, signal, (message, mb) => {
-        if (!signal.aborted) report(message, mb);
+      const scene = await createWorld(canvas, signal, (message, mb, compact) => {
+        if (!signal.aborted) report(message, mb, compact);
       }, fallback);
       if (signal.aborted) return scene?.dispose();
       if (!scene) return failed('WebGL 2 is unavailable on this device.');
@@ -270,7 +281,6 @@ export function mountOrbit() {
           measure();
           continue;
         }
-        supersampling = fallback ? 1 : Math.min(2, Math.max(1, Math.sqrt(1920 * 1080 / (width * height))));
         await scene.prime(width, height, supersampling, reduced, signal);
         if (signal.aborted || !measure()) break;
       }
@@ -293,10 +303,7 @@ export function mountOrbit() {
 
   function reframe(force = false) {
     if (!world || document.hidden || (!measure() && !force)) return;
-    if (playback === 'playing') {
-      cancelAnimationFrame(frame);
-      clock.pause();
-    }
+    if (playback === 'playing') freeze();
     if (resizeFrame || !width || !height) return;
     resizeFrame = requestAnimationFrame(() => {
       resizeFrame = 0;
@@ -404,7 +411,7 @@ export function mountOrbit() {
     else void choose(false);
   }, { signal });
   play.addEventListener('click', togglePlayback, { signal });
-  sound.addEventListener('click', toggleSound, { signal });
+  sound.addEventListener('click', () => toggleSound(true), { signal });
   fullscreen.addEventListener('click', () => void toggleFullscreen(), { signal });
 
   function unmount() {

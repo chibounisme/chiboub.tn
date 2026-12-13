@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import portrait from '../../scripts/orbit/media/coast-portrait.webp';
 import coast from '../../scripts/orbit/media/coast.webp';
 import { LENGTH } from '../../scripts/orbit/motion.ts';
@@ -10,6 +11,8 @@ interface OrbitProps {
 
 export default function OrbitPage({ url, script, css }: OrbitProps) {
   const duration = `${Math.floor(LENGTH / 60)}:${String(LENGTH % 60).padStart(2, '0')}`;
+  const light = statSync('scripts/orbit/media/irradiance.bin').size;
+  const size = (name: string) => ((statSync(`scripts/orbit/media/${name}.glb`).size + light) / 1e6).toFixed(1);
   return (
     <html lang="en">
       <head>
@@ -49,7 +52,7 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
               </div>
               <p id="progress">
                 <span id="status" role="status">Loading the scene</span>
-                <span id="download" aria-hidden="true" />
+                <span id="download" data-mb={size('archipelago')} data-compact={size('portable')} aria-hidden="true" />
               </p>
             </div>
           </div>

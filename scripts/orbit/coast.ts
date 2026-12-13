@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { MeshoptEncoder } from 'meshoptimizer';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { islands, placement, sun } from './geometry.ts';
 
 // Regenerate with FFmpeg 4.4 on PATH, then run node scripts/orbit/bake.ts.
@@ -50,43 +50,24 @@ const Reef = [
   [51.5, -0.52, -57, 7.7, 3.66, 6.9, -14, 2, 7],
   [58, -0.55, -109, 6.2, 4.8, 8.6, -12, 3, 11],
 ];
-const Island = [
-  [142, -1, -1030, 806, 183, 281, 0, 0, 0],
-  [94, 0, -492, 416, 74, 135, 172, 0, 0],
-];
+const Island = [[-12, 0, 45, 0.072, 0.072 * 1.18, 0.072, 0, 0, 0]];
 // The two cliff scans are open shells. Bury a solid core inside each one.
 const Stack = [...Basalt, ...Spire].map((row) => row.map((v, i) => i === 4 ? v * 0.72 : v));
 const positions: Record<string, number[][]> = { Basalt, Spire, Reef, Island, Stack };
 const outlet = [-41.98, 6.64, 32.75, 0.36, 0.24, 0.93295];
 
 function mountains() {
-  const mesh = new THREE.PlaneGeometry(2, 2, 2048, 20).rotateX(-Math.PI / 2);
+  const heights = readFileSync(new URL('./kenai.bin', import.meta.url));
+  // Radial elevation samples are closer together toward the middle of the inlet.
+  const mesh = new THREE.PlaneGeometry(2, 2, 539, 120);
   const points = mesh.getAttribute('position');
-  THREE.MathUtils.seededRandom(7826);
-  const noise = new SimplexNoise({ random: THREE.MathUtils.seededRandom });
-  const profile = [
-    [-1, 0.29], [-0.81, 0.71], [-0.65, 0.59], [-0.51, 0.82], [-0.46, 0.68], [-0.409, 0.72],
-    [-0.318, 0.445], [-0.277, 0.495], [-0.22, 0.32], [-0.185, 0.214], [-0.148, 0.179], [-0.119, 0.206],
-    [-0.06, 0.148], [-0.04, 0.139], [0.026, 0.09], [0.062, 0.087], [0.135, 0.146], [0.186, 0.155],
-    [0.245, 0.314], [0.271, 0.338], [0.305, 0.443], [0.345, 0.462], [0.383, 0.672], [0.405, 0.624],
-    [0.42, 0.554], [0.46, 0.563], [0.49, 0.637], [0.565, 0.878], [0.604, 0.819], [0.617, 0.755],
-    [0.725, 0.681], [0.8, 0.621], [1, 0.58],
-  ] as const;
-  const skyline = new THREE.CubicInterpolant(Float64Array.from(profile, ([x]) => x), Float64Array.from(profile, ([, y]) => y), 1);
+  assert.equal(heights.length, 2 * points.count);
   for (let i = 0; i < points.count; i++) {
-    const x = points.getX(i);
-    const z = points.getZ(i);
-    const ridge = skyline.evaluate(x)[0]!;
-    const u = x + z * (0.042 + 0.036 * noise.noise(5 * x, 0.52));
-    let crags = 0;
-    for (let f = 5.5; f < 1024; f *= 2) {
-      const strata = noise.noise(f * u + 9, z * f * 0.19 + 6);
-      const folds = 0.38 - Math.abs(noise.noise(f * u, z * f * 0.211));
-      crags += (0.42 * strata + 0.58 * folds) / f ** 0.82;
-    }
-    const slope = Math.abs(z);
-    points.setY(i, (ridge + 0.83 * Math.sqrt(ridge) * crags) * (1 - slope ** 1.23) - 0.083 * slope);
-    points.setZ(i, z + 0.157 * noise.noise(2.7 * x, 0.4) + 0.025 * noise.noise(8.6 * x, 0.7));
+    const u = points.getX(i);
+    const angle = THREE.MathUtils.degToRad(8 + u * (24 + 37 * u ** 6));
+    const range = 12400 + 10200 * points.getY(i);
+    const height = heights.readUInt16LE(2 * i) / 8 - 32;
+    points.setXYZ(i, range * Math.sin(angle), height, -range * Math.cos(angle));
   }
   mesh.computeVertexNormals();
   return mesh;
@@ -168,8 +149,52 @@ function shoreline(rocks: THREE.Mesh[]) {
     '-i', '-', '-c:v', 'png', '-pred', 'mixed', '-f', 'image2pipe', '-'], { input: data, maxBuffer: data.length });
 }
 
+function taperPectorals(mesh: THREE.BufferGeometry) {
+  const points = mesh.getAttribute('position'), details = mesh.getAttribute('_detail');
+  const normals = mesh.getAttribute('normal'), tangents = mesh.getAttribute('tangent');
+  // Work in span, chord and thickness coordinates measured on the right flipper.
+  const origin = new THREE.Vector3(1.603, -1.42, 3.015);
+  const span = new THREE.Vector3(-0.471, -0.456, 0.755).normalize();
+  const chord = new THREE.Vector3(0.84, -0.492, 0.227);
+  const up = new THREE.Vector3().crossVectors(span, chord).normalize();
+  chord.crossVectors(up, span);
+  const basis = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeBasis(span, chord, up));
+  const local = basis.clone().transpose(), warp = new THREE.Matrix3();
+  const point = new THREE.Vector3(), direction = new THREE.Vector3();
+  function ramp(s: number, a: number, b: number) {
+    const t = THREE.MathUtils.clamp((s - a) / (b - a), 0, 1);
+    return [t * t * (3 - 2 * t), 6 * t * (1 - t) / (b - a)] as const;
+  }
+  for (let i = 0; i < points.count; i++) {
+    if (details.getZ(i) < 0.5) continue;
+    const side = Math.sign(points.getZ(i));
+    point.fromBufferAttribute(points, i);
+    point.z *= side;
+    const { x: s, y: c, z: h } = point.sub(origin).applyMatrix3(local);
+    if (s <= -1.86) continue;
+    const [outer, slope] = ramp(s, -1.86, -0.42);
+    const [tip, falloff] = ramp(s, 0.28, 1.74);
+    const bend = Math.max(0, s - 0.42);
+    const width = 1 - 0.32 * outer - 0.11 * tip, depth = 1 - 0.49 * outer - 0.25 * tip;
+    point.set(s, c * width - 0.13 * bend ** 2, h * depth).applyMatrix3(basis).add(origin);
+    points.setXYZ(i, point.x, point.y, side * point.z);
+    // Transform the authored tangent frame with the local derivative, preserving UV seams.
+    warp.set(1, 0, 0,
+      -c * (0.32 * slope + 0.11 * falloff) - 0.26 * bend, width, 0,
+      -h * (0.49 * slope + 0.25 * falloff), 0, depth).multiply(local).premultiply(basis);
+    for (const attribute of [tangents, normals]) {
+      if (attribute === normals) warp.invert().transpose();
+      direction.fromBufferAttribute(attribute, i);
+      direction.z *= side;
+      direction.applyMatrix3(warp).normalize();
+      attribute.setXYZ(i, direction.x, direction.y, side * direction.z);
+    }
+  }
+  mesh.computeBoundingBox();
+}
+
 type Span = { byteOffset: number; byteLength: number };
-type View = Span & { buffer: number; extensions?: { EXT_meshopt_compression: Span } };
+type View = Span & { buffer: number; extensions?: { EXT_meshopt_compression: Span & { count: number; byteStride: number; mode: string } } };
 type Texture = { index: number };
 type Model = {
   asset: { copyright: string };
@@ -245,6 +270,11 @@ function prune(gltf: Model) {
   for (const entry of [...gltf.accessors, ...gltf.images]) entry.bufferView = view(entry.bufferView);
 }
 
+function resizeJPEG(input: Buffer, width: number) {
+  return execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-vf', `scale=${width}:-1:flags=lanczos+accurate_rnd`,
+    '-c:v', 'mjpeg', '-pix_fmt', 'yuvj444p', '-q:v', '2', '-threads', '1', '-f', 'image2pipe', '-'], { input, maxBuffer: 16 * 1024 * 1024 });
+}
+
 function imageWidth(data: Buffer) {
   if (data.readUInt32BE(0) === 0x89504e47) return data.readUInt32BE(16);
   for (let i = 2; i + 9 <= data.length; i += 2 + data.readUInt16BE(i + 2)) {
@@ -312,11 +342,32 @@ for (const point of [[-42.04, 2, 90.5], [-44.29, 2, 87.71], [-30, 0, 25], [-1.2,
   assert(!new THREE.Raycaster(new THREE.Vector3(...point), sun).intersectObjects(rocks, false).length, 'Sun blocked');
 }
 positions.Fir = forest(rocks);
-gltf.asset.copyright = 'Reverse Tide. Scans, sky and fir needles by Poly Haven, whale by Grab3D, clouds by Reto Stöckli, NASA Earth Observatory.';
+gltf.asset.copyright = 'Reverse Tide. Scans, sky and fir needles by Poly Haven, whale by Grab3D, Alaska elevation data from USGS 3DEP.';
 const horizon = gltf.materials.find((m) => m.name === 'Horizon')!;
-horizon.emissiveTexture = gltf.materials.find((m) => m.name === 'Eclipse')!.pbrMetallicRoughness.baseColorTexture;
+delete horizon.emissiveTexture;
 delete horizon.pbrMetallicRoughness.metallicRoughnessTexture;
 prune(gltf);
+const sky = gltf.images[gltf.textures[horizon.pbrMetallicRoughness.baseColorTexture.index]!.source]!;
+sky.name = 'Dawn';
+replaced.set(gltf.bufferViews[sky.bufferView]!, readFileSync(new URL('./sky.jpg', import.meta.url)));
+
+const whale = (scene.getObjectByName('Humpback') as THREE.SkinnedMesh).geometry;
+const skin = gltf.meshes.find((m) => m.name === 'Humpback')!.primitives[0]!.attributes;
+taperPectorals(whale);
+await MeshoptEncoder.ready;
+for (const name of ['position', 'normal', 'tangent']) {
+  const attribute = whale.getAttribute(name);
+  const entry = gltf.accessors[skin[name.toUpperCase()]!]!;
+  const view = gltf.bufferViews[entry.bufferView]!;
+  assert(view.extensions?.EXT_meshopt_compression && attribute.array instanceof Float32Array);
+  const bytes = new Uint8Array(attribute.array.buffer, attribute.array.byteOffset, attribute.array.byteLength);
+  const encoded = MeshoptEncoder.encodeGltfBuffer(bytes, attribute.count, attribute.itemSize * 4, 'ATTRIBUTES');
+  replaced.set(view, Buffer.from(encoded));
+  if (name === 'position') {
+    entry.min = whale.boundingBox!.min.toArray();
+    entry.max = whale.boundingBox!.max.toArray();
+  }
+}
 
 const island = gltf.meshes.find((m) => m.name === 'Island')!.primitives[0]!;
 for (const [index, attribute] of [
@@ -334,9 +385,14 @@ for (const [index, attribute] of [
     entry.max = mountain.boundingBox!.max.toArray();
   }
   const view = gltf.bufferViews[entry.bufferView]!;
-  delete view.extensions;
-  view.buffer = 0;
-  replaced.set(view, Buffer.from(attribute.array.buffer));
+  const compressed = view.extensions!.EXT_meshopt_compression;
+  compressed.count = attribute.count;
+  // Keep the exact vertex order within every triangle for the lighting bake.
+  if (index === island.indices) compressed.mode = 'INDICES';
+  const bytes = new Uint8Array(attribute.array.buffer, attribute.array.byteOffset, attribute.array.byteLength);
+  view.byteLength = bytes.length;
+  assert.equal(bytes.length, compressed.byteStride * attribute.count);
+  replaced.set(view, Buffer.from(MeshoptEncoder.encodeGltfBuffer(bytes, attribute.count, compressed.byteStride, compressed.mode)));
 }
 
 for (const m of gltf.materials) {
@@ -348,13 +404,30 @@ for (const m of gltf.materials) {
     const image = gltf.images[gltf.textures[map.index]!.source]!;
     const view = gltf.bufferViews[image.bufferView]!;
     const input = binary.subarray(view.byteOffset, view.byteOffset + view.byteLength);
-    replaced.set(view, execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-vf', `scale=${size}:${size}:flags=lanczos+accurate_rnd`,
-      '-c:v', 'mjpeg', '-pix_fmt', 'yuvj444p', '-q:v', '2', '-threads', '1', '-f', 'image2pipe', '-'], { input, maxBuffer: input.length }));
+    replaced.set(view, resizeJPEG(input, size));
   }
 }
 const shore = gltf.images.find((image) => image.name === 'Shoreline')!;
 shore.mimeType = 'image/png';
 replaced.set(gltf.bufferViews[shore.bufferView]!, shoreline(rocks));
+const relief = readFileSync(new URL('./relief.jpg', import.meta.url));
+const bufferView = gltf.bufferViews.push({ buffer: 0, byteOffset: 0, byteLength: relief.length }) - 1;
+replaced.set(gltf.bufferViews[bufferView]!, relief);
+const image = gltf.images.push({ name: 'Relief', bufferView, mimeType: 'image/jpeg' }) - 1;
+const normalTexture = { index: gltf.textures.push({ source: image }) - 1 };
+island.material = gltf.materials.push({ ...gltf.materials[island.material]!, name: 'Highland', normalTexture }) - 1;
+
 const model = pack(gltf, binary, replaced);
 writeFileSync(new URL('./media/archipelago.glb', import.meta.url), model);
-console.log(`${rocks.length} rocks, ${positions.Fir.length} trees, ${gltf.images.length} images, ${model.length} bytes`);
+const payload = model.subarray(28 + model.readUInt32LE(12));
+const smaller = new Map<View, Buffer>();
+for (const { bufferView, extras } of gltf.images) {
+  const width = extras!.width;
+  if (width <= 1024) continue;
+  const view = gltf.bufferViews[bufferView]!;
+  const input = payload.subarray(view.byteOffset, view.byteOffset + view.byteLength);
+  smaller.set(view, resizeJPEG(input, Math.max(1024, width / 2)));
+}
+const portable = pack(gltf, payload, smaller);
+writeFileSync(new URL('./media/portable.glb', import.meta.url), portable);
+console.log(`${rocks.length} rocks, ${positions.Fir.length} trees, ${gltf.images.length} images, ${model.length} / ${portable.length} bytes`);

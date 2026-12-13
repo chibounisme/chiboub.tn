@@ -1,4 +1,4 @@
-uniform float t,swellTime,sprayTime;
+uniform float t;
 uniform int shot;
 uniform vec3 eye,lightDir;
 uniform mat4 vp;
@@ -67,8 +67,12 @@ vec3 horizonLight(float mu){
     return vec3(.142,.214,.271)+warm*(.062*pow(mu,9.)+.168*pow(mu,54.));
 }
 vec3 skyRadiance(vec3 d,float lod){
-    float h=asin(sat(d.y));
-    vec2 uv=vec2(atan(d.x,-d.z)/(2.*PI)+.565,.50-h*.211);
+    // The sky map concentrates texels near the sun and the horizon, as in bake.cpp.
+    vec2 axis=normalize(lightDir.xz);
+    float f=dot(axis,d.xz);
+    float side=dot(vec2(-axis.y,axis.x),d.xz);
+    float r=max(.000001,length(d.xz));
+    vec2 uv=vec2(.5+atan(5.4*side,max(.0000001,r+f))/PI,1.-2.*atan(2.86*max(0.,d.y)/r)/PI);
     vec3 c=textureLod(panorama,uv,lod).rgb;
     float mu=sat(dot(lightDir,d));
     return c*c*c*c*12.*(vec3(.31,.41,.49)+pow(mu,14.)*vec3(.79,.41,.148));
@@ -81,10 +85,22 @@ vec3 skyLight(vec3 d,float lod){
 }
 vec3 air(vec3 c,vec3 pos,vec3 rd,float distanceToEye){
     float height=.5*(max(0.,pos.y)+abs(eye.y));
-    float density=.00094+.00193*exp(-.084*height);
+    float density=.00051+.00166*exp(-.082*height);
     float sun=sat(dot(lightDir,rd));
-    vec3 haze=vec3(.071,.127,.186)+warm*(.039*pow(sun,8.)+.084*pow(sun,56.));
-    return mix(haze,c,exp(-distanceToEye*density));
+    vec3 haze=vec3(.034,.076,.132)+warm*(.021*pow(sun,8.)+.067*pow(sun,56.));
+    vec3 color=mix(haze,c,exp(-distanceToEye*density));
+    if(distanceToEye>174.){
+        vec2 p=vec2(.95*pos.x+.32*pos.z-t*.91,2.16*pos.y-.076*pos.z);
+        vec2 eddy=textureLod(noiseField,p*vec2(.00034,.00068),.3).ba-.5;
+        vec2 fold=textureLod(noiseField,p*.00137+.031*eddy,0.).ba-.5;
+        float wisp=textureLod(noiseField,p*.00344+.024*fold,0.).b-.5;
+        float uneven=.86*eddy.x+.67*fold.x+.31*wisp;
+        float altitude=pos.y-20.*eddy.y-8.2*fold.y-1.8*wisp;
+        float mist=sm(179.,389.,distanceToEye)*sm(23.,.45,abs(altitude-11.));
+        vec3 light=vec3(.162,.209,.277)+warm*pow(sun,16.)*.197;
+        color=mix(color,light,mist*(.02+.32*sm(-.03,.27,uneven)));
+    }
+    return color;
 }
 const float ior=1.333;
 vec3 waterSun(){return -refract(-lightDir,vec3(0.,1.,0.),1./ior);}
@@ -106,5 +122,3 @@ vec3 seaFog(vec3 c,vec3 ray,float d){
     vec3 scatter=ambient*(1.-exp(-vec3(.105,.065,.057)*d));
     return c*seaTransmission(d)+scatter;
 }
-float action(){return sm(24.4,25.4,t)*sm(29.8,27.8,t);}
-float breach(){return sm(25.2,25.6,t)*sm(27.7,26.3,t);}

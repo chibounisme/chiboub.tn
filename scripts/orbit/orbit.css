@@ -20,6 +20,9 @@ html, body {
   overflow: hidden;
   isolation: isolate;
   background: url('./media/coast.webp') center / cover no-repeat;
+  /* The posters include overscan for the opening lens on tablets and ultrawide screens. */
+  background-size: auto max(33.34vw, min(125%, 82% + 24.2vw, 63% + 38vw));
+  background-position-x: calc(50% + max(0px, 3dvh - 1.8vw));
   user-select: none;
   -webkit-user-select: none;
   --left: max(1.25rem, 5vw, env(safe-area-inset-left));
@@ -31,6 +34,8 @@ html, body {
 @media (orientation: portrait) {
   #orbit {
     background-image: url('./media/coast-portrait.webp');
+    background-size: auto max(100%, min(303vw, 55% + 184vw, 79% + 144vw, 108% + 107vw));
+    background-position-x: calc(50% + min(0px, max(3.7dvh - 8vw, 1.85dvh - 5.25vw)));
   }
 }
 
@@ -44,6 +49,11 @@ canvas, #curtain {
 
 :is([data-state="loading"], [data-state="error"]) canvas {
   opacity: 0;
+  transition: none;
+}
+
+canvas {
+  transition: opacity 280ms ease-out;
 }
 
 #curtain {
@@ -94,6 +104,7 @@ h1 {
 
 #choices {
   margin-top: clamp(1rem, 2.5dvh, 1.5rem);
+  min-height: 44px;
 }
 
 #progress {
@@ -240,12 +251,12 @@ noscript {
   }
 }
 
-@media (width <= 420px) {
+@media (width <= 32rem) {
   #progress { min-height: 2.8em }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #curtain, #controls { transition: none }
+  canvas, #curtain, #controls { transition: none }
   #notice span:first-of-type { display: none }
   #notice span:last-child { display: inline }
 }

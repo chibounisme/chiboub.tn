@@ -3,7 +3,7 @@ in vec4 position,launch;
 void main(){
     gl_Position=vec4(2.,2.,2.,1.);
     gl_PointSize=1.;
-    float age=sprayTime-position.w;
+    float age=t-position.w;
 #ifdef STREAMS
     age=clamp(age,0.,.7);
 #else
@@ -52,6 +52,6 @@ void main(){
         diameter=.073+.28*age+.057*flow+.14*lift;
         fade*=.014+.063*emerging+.19*lift;
     }
-    spray(p,velocity*sprayShutter.y,diameter,fade,mist);
+    spray(p,velocity*sprayShutter,diameter,fade,mist);
 #endif
 }

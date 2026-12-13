@@ -8,10 +8,10 @@ Times are screen seconds. Sound travels from the whale to the camera in about 0.
 
 | Shot | Picture | Sound |
 | --- | --- | --- |
-| A · 0–9 | The whale surfaces at 1.70, blows at 2.00 and slips under by 8.83. | A distant waterfall sits left. The breath arrives at 2.20, the cello enters at 3.26 and water drains from the flukes. |
+| A · 0–9 | The whale surfaces at 1.67, blows at 2.00 and slips under by 8.79. | A distant waterfall sits left. The breath arrives at 2.20, the cello enters at 3.26 and water drains from the flukes. |
 | B · 9–12 | A shadow approaches from the lower left. | The near water recedes. The waterfall and wind carry across the cut. A low bow starts the climb at 11.27. |
-| C · 12–16.99 | The jaw clears at 13.096. | The rush opens around 13.22. The violins reach F at 15.01 and release as water runs off the fin. |
-| C · 16.99–24 | The lower fin touches at 16.99. The shoulder touches at 18.07, its landmark crosses at 18.14 and the jaw returns at 18.32. | The fin snaps at 17.12. The body hit starts at 18.19 and spreads through 18.45. The upper fin disappears into the wash. The tail stays wet and sinks by 22.80 without a separate slap. |
+| C · 12–17.00 | The jaw clears at 13.096. | The rush opens around 13.22. The violins reach F at 15.01 and release as water runs off the fin. |
+| C · 17.00–24 | The lower fin touches at 17.00. The shoulder landmark crosses at 18.15 and the jaw returns at 18.32. | The fin snaps at 17.12. The body hit starts at 18.19 and spreads through 18.45. The upper fin disappears into the wash. The tail stays wet and sinks by 22.83 without a separate slap. |
 | D · 24–43 | The whale passes from left to right. The body and then the flukes interrupt the light. | Underwater pressure leads the cut slightly. The wake stays behind and left. A quiet cello answers A♭–E♭–F–D♭ as the light returns. Only water remains for the final four seconds. |
 
 ## Delivery

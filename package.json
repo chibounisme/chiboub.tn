@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "typecheck:watch": "tsc --noEmit --watch",
     "build": "pnpm typecheck && node scripts/build.ts",
+    "orbit:bake": "node scripts/orbit/coast.ts && node scripts/orbit/bake.ts",
     "lint": "eslint . --cache --max-warnings 0",
     "test": "vitest run --coverage",
     "test:watch": "vitest",
@@ -56,6 +57,7 @@
     "knip": "6.35.1",
     "lighthouse": "13.4.1",
     "lint-staged": "17.5.1",
+    "meshoptimizer": "1.1.1",
     "parse5": "8.0.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -69,6 +71,9 @@
     "vite": "^8.2.2",
     "vitest": "^5.0.0",
     "yaml": "^2.9.0"
+  },
+  "knip": {
+    "ignoreBinaries": ["ffmpeg", "^c[+][+]$"]
   },
   "lint-staged": {
     "*.{ts,tsx,css,json,jsonc,md,mdx,yaml,yml,html,svg}": "eslint --fix --max-warnings 0 --no-warn-ignored"

@@ -1,4 +1,5 @@
 import { MathUtils, type PerspectiveCamera } from 'three';
+import { refracted } from './geometry.ts';
 import { ease, shotAt } from './motion.ts';
 
 const wide = 16 / 9;
@@ -19,12 +20,10 @@ export function aim(camera: PerspectiveCamera, seconds: number, aspect: number, 
       break;
     }
     case 1: {
-      // As the frame widens the rock shoulder moves from the top edge to the right.
-      const narrow = Math.log(Math.min(1, format)) / Math.log(tall);
-      const landscape = ease(0.8, wide, aspect);
-      eye.set(-13, 32, 24);
-      camera.lookAt(10.2 - 5.9 * narrow - 1.6 * landscape, 0, 5.5 - 5.75 * narrow + landscape);
-      camera.fov = 64 - 20 * landscape;
+      eye.set(-13, 19, 23);
+      const framing = Math.log(wide / format) / Math.log(wide / tall);
+      camera.lookAt(MathUtils.lerp(2.35, -3.6, framing), 0, MathUtils.lerp(4.5, 3.31, portrait));
+      camera.fov = MathUtils.lerp(50, 64, portrait);
       break;
     }
     case 2: {
@@ -35,12 +34,15 @@ export function aim(camera: PerspectiveCamera, seconds: number, aspect: number, 
       camera.fov = MathUtils.lerp(23, reduced ? 58 : 54, portrait);
       break;
     }
-    case 3:
+    case 3: {
       eye.set(13.6431, -7.151, -4.9452);
-      camera.lookAt(eye.x + 0.16296, eye.y + 0.6665, eye.z - 0.72748);
+      // Leave room for the departing flukes on a phone without panning off the light.
+      const yaw = Math.atan2(refracted.x, -refracted.z) + MathUtils.degToRad(8 * portrait);
+      camera.rotation.set(Math.asin(refracted.y), -yaw, 0, 'YXZ');
       // Keep a beat of clear water before the head enters on ultrawide screens.
-      camera.fov = MathUtils.lerp(reduced ? 61 : 58, reduced ? 100 : 90, portrait) - 13 * ease(wide, 21 / 9, aspect);
+      camera.fov = MathUtils.lerp(reduced ? 61 : 58, reduced ? 100 : 94, portrait) - 13 * ease(wide, 21 / 9, aspect);
       break;
+    }
   }
 
   if (aspect < tall) {

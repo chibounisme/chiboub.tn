@@ -1,5 +1,5 @@
-const int JAW=0,FIN=1,FLANK=2,LIP=3,REBOUND=4;
-const float onset[5]=float[5](emergence,finContact,landing,landing,landing+1.13);
+const int JAW=0,FIN=1,FLANK=2,LIP=3,REBOUND=4,FLUKE=5;
+const float onset[6]=float[6](emergence,finContact,landing,landing,landing+1.13,27.24);
 
 vec3 eject(int source,float column,float parcel,out float age,out vec3 velocity){
     vec2 dir;
@@ -38,6 +38,13 @@ vec3 eject(int source,float column,float parcel,out float age,out vec3 velocity)
         drift=vec2(1.16,13.84-7.66*along)+across*(3.39+3.07*jet)+eddy*3.71;
         up=(4.76+4.97*jet)*(1.-.71*parcel);
         drag=2.21;
+    }else if(source==FLUKE){
+        float u=1.83*parcel+.28;
+        birth=bladeTime(u);
+        base=bladeTrack(u)+vec2(.23,.45)+dir*.22;
+        drift=vec2(3.68,1.56)+dir*1.25+eddy*2.13;
+        up=1.14+1.97*jet;
+        drag=1.19;
     }else if(source==REBOUND){
         float delay=1.18+.46*parcel+.094*eddy.x;
         birth=landing+delay;
@@ -69,7 +76,7 @@ vec3 eject(int source,float column,float parcel,out float age,out vec3 velocity)
         }
         up*=.61+.39*sm(.5,3.1,x);
     }
-    age=sprayTime-birth;
+    age=t-birth;
     float flight=max(0.,age);
     vec3 dx,dz;
     // Sample at release so later waves cannot pull a flying parcel back onto the surface.

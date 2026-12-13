@@ -35,7 +35,7 @@ vec3 environment(vec3 ray,float rough,bool below){
 float eyeDetail(vec2 p,float aa,float grainTone,inout vec3 base,inout vec3 n){
     p.y-=.086*p.x;
     float seam=p.y+.062*sq(p.x)+.053*(grainTone-.5);
-    float lid=abs(seam)-(.59+.045*p.x)*sat(1.-sq(p.x));
+    float lid=abs(seam)-(.65+.045*p.x)*sat(1.-sq(p.x));
     float rim=max(lid,abs(p.x)-1.);
     float aperture=sm(aa,-aa,rim);
     float brow=length(p*vec2(.69,.95))+.08*p.x+.13*(grainTone-.5);
@@ -43,15 +43,19 @@ float eyeDetail(vec2 p,float aa,float grainTone,inout vec3 base,inout vec3 n){
     float crease=exp(-sq((lid-.055)*6.))*sm(1.91,.82,abs(p.x));
     base=mix(base,vec3(.066,.088,.099)*(.68+grainTone),tissue);
     base*=1.-.69*crease-.27*exp(-sq((brow-1.35)*5.));
-    float iris=length((p-vec2(.085,-.047))*vec2(1.55,1.98));
-    float ring=sm(.61-aa,.83+aa,iris)*sm(1.2+aa,.91-aa,iris);
-    vec3 color=vec3(.0018,.0025,.003)+vec3(.04,.029,.016)*ring*(.45+grainTone);
-    base=mix(base,color*sm(.18,-.28,rim),aperture);
+    vec2 pupil=(p-vec2(.06,-.02))*vec2(1.,.807);
+    float radius=length(pupil);
+    float outer=sm(.46-aa,.54+aa,radius);
+    float ring=sm(.32-aa,.39+aa,radius)*sm(.51+aa,.42-aa,radius);
+    vec3 color=vec3(.003,.005,.009)+vec3(.095,.126,.154)*ring;
+    color=mix(color,vec3(.14,.16,.17)*sm(.97,.46,radius),outer);
+    base=mix(base,color*(.7+.6*grainTone)*sm(.23,-.13,rim),aperture);
+    base+=vec3(.086,.099,.099)*(1.-aperture)*exp(-sq((lid-.16)*8.))*sm(1.08,.4,abs(p.x))*(.65+grainTone);
 
     vec3 center=normalize(eyeAxis);
     vec3 vertical=normalize(girth-center*dot(center,girth));
     vec3 forward=sign(rest.z)*cross(vertical,center);
-    vec2 curve=(p-vec2(.05,-.095))*vec2(.95,1.55);
+    vec2 curve=(p-vec2(.05,-.11))*vec2(.95,1.55);
     vec3 cornea=normalize(center*sqrt(max(.04,1.-dot(curve,curve)))+curve.x*forward+curve.y*vertical);
     n=normalize(mix(n+vertical*sign(seam)*.22*crease,cornea,aperture));
     return aperture;
@@ -83,7 +87,7 @@ void main(){
     float trail=0.;
     vec2 detail=(mid.xy-.5)*.067+(fine.xy-.5)*.091+(pore.xy-.5)*.115;
     if(!below){
-        vec3 flow=rest*.41+.018*(mid.xyz-.5)+up*(.083*(sprayTime-(shot==2?25.4:2.)));
+        vec3 flow=rest*.41+.018*(mid.xyz-.5)+up*(.083*(t-(shot==2?25.4:2.)));
         vec4 film=texture(grain,flow)+texture(grain,flow+.032*up)+texture(grain,flow+.065*up);
         trail=max(sm(.46,.73,film.x/3.),sm(.32,0.,clearance))*(1.-fold);
         detail+=(film.yz/3.-.5)*(.064+.24*trail);
@@ -108,6 +112,7 @@ void main(){
     float spots=sm(.63,.82,.39*broad.a+.35*mid.y+.26*fine.w);
     base*=max(.24,1.+fin*chalk*(.48*thin-.32+.44*(broad.a-.5)+.24*(mid.y-.5)-.62*spots));
     base*=1.-.36*fold;
+    base*=1.-.42*fin*sm(.67,.99,panel.x+.18*(mid.r-.5)+.09*(fine.w-.5));
 
     vec2 offset=(rest.xy-vec2(3.799,.276))/vec2(.114,.092);
     float aa=clamp(.5*length(fwidth(offset)),.007,.5);
@@ -140,7 +145,7 @@ void main(){
         float side=sq(sat(.31+.69*dot(n,openWater)));
         ambient=mix(vec3(.065,.152,.19),vec3(.35,.54,.69),sm(-.94,1.,n.y));
         ambient+=vec3(.3,.65,.8)*side;
-        ambient*=seaTransmission(depth);
+        ambient*=seaTransmission(depth)*(1.+.46*sm(-.17,.75,n.y));
     }else{
         key*=softSun(world+.07*geom);
         ambient=irradiance(world,n).rgb;

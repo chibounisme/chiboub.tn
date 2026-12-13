@@ -55,7 +55,8 @@ for (let z = 0; z < depth; z++) {
 const count = blocks.reduce((sum, block) => sum + block.length / 9, 0);
 const header = new Float32Array(sun.toArray());
 const sizes = new Uint32Array([count, receivers.length / 6]);
-const sky = readFileSync(new URL('./sky.rgb', import.meta.url));
+const sky = execFileSync('ffmpeg', ['-v', 'error', '-i', fileURLToPath(new URL('./sky.jpg', import.meta.url)),
+  '-vf', 'scale=256:128:flags=area+accurate_rnd', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
 if (sky.byteLength !== 256 * 128 * 3) throw new Error('Invalid sky');
 const input = Buffer.concat([header, sizes, sky, ...blocks, new Float32Array(receivers)].map((block) =>
   Buffer.from(block.buffer, block.byteOffset, block.byteLength)));

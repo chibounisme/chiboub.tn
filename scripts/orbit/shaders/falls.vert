@@ -25,7 +25,7 @@ void main(){
     vec3 p,velocity;
     float mist=0.;
     if(position.z<.42){
-        float h=fract(start+swellTime/flight);
+        float h=fract(start+t/flight);
         float spread=jetRadius(pool.y,h)*(.49+seed.y);
         vec2 at=centerline(origin,pool,h)+dir*spread;
         float gust=.91*seed.z-.28;
@@ -37,11 +37,11 @@ void main(){
         velocity=vec3(drift.x,-9.81*h*flight,drift.y);
     }else{
         float life=.41+.57*seed.z;
-        float phase=fract(start+swellTime/life);
+        float phase=fract(start+t/life);
         float age=phase*life;
         vec2 current=(pool.xz-origin.xz+wind)/flight;
         vec2 base=pool.xz+dir*(jetRadius(pool.y,1.)*.63*sqrt(seed.y));
-        vec2 eddy=textureLod(noiseField,base*.031+.049*(swellTime-age),.8).ba-.5;
+        vec2 eddy=textureLod(noiseField,base*.031+.049*(t-age),.8).ba-.5;
         vec2 drift=dir*(.74+2.47*r+eddy.x*3.11)+current*.42;
         vec3 dx,dz;
         p=sea(base,dx,dz);
@@ -59,7 +59,7 @@ void main(){
         }
         p.y+=height;
     }
-    spray(p,velocity*sprayShutter.x,size,fade*visible,mist);
+    spray(p,velocity*sprayShutter,size,fade*visible,mist);
     if(mist>0.)light.rgb*=vec3(.47,.65,.82);
 #else
     source=origin;

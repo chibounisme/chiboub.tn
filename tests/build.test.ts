@@ -162,9 +162,11 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
     const scene = await readFile(join(root, 'dist/assets', world!), 'utf8');
     expect(scene).toContain('three.js authors');
     expect(scene).toContain('Arseny Kapoulkine');
-    const model = assets.find((name) => name.endsWith('.glb'));
+    const model = assets.find((name) => /^archipelago-.*\.glb$/.test(name));
+    const portable = assets.find((name) => /^portable-.*\.glb$/.test(name));
     const score = assets.find((name) => name.endsWith('.mp3'));
     expect(scene).toContain('/assets/' + model);
+    expect(scene).toContain('/assets/' + portable);
     const light = assets.find((name) => /^irradiance-.*\.bin$/.test(name));
     expect(scene).toContain('/assets/' + light);
     expect(player).toContain('/assets/' + score);
@@ -181,9 +183,9 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
       bufferViews: (Span & { extensions?: { EXT_meshopt_compression: Span } })[];
       meshes: { primitives: { attributes: { POSITION: number; NORMAL: number }; indices: number; material: number }[] }[];
       nodes: { name: string; mesh?: number; extras?: { falls?: number[][]; instances?: number[][] } }[];
-      materials: { pbrMetallicRoughness: { baseColorTexture: Texture }; normalTexture: Texture; emissiveTexture: Texture }[];
+      materials: { pbrMetallicRoughness: { baseColorTexture: Texture }; normalTexture: Texture; emissiveTexture?: Texture }[];
       textures: { source: number }[];
-      images: { name?: string; mimeType: string; extras: { width: number } }[];
+      images: { name?: string; mimeType: string; bufferView: number; extras: { width: number } }[];
     };
     expect(modelData).toMatchObject({
       skins: [{ joints: { length: 17 } }],
@@ -197,15 +199,42 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
     const image = (texture: Texture) => modelData.images[modelData.textures[texture.index]!.source]!;
     expect(modelData.images).toHaveLength(20);
     expect(modelData.images.every(({ extras }) => Number.isInteger(extras.width) && extras.width > 0)).toBe(true);
+    const relief = image(modelData.materials[primitive('Island').material]!.normalTexture);
+    expect(relief).toMatchObject({ name: 'Relief', mimeType: 'image/jpeg', extras: { width: 2048 } });
     const sky = modelData.materials[primitive('Sky').material]!;
     expect(count('Sky')).toBe(3);
-    expect(image(sky.pbrMetallicRoughness.baseColorTexture).extras.width).toBe(4096);
+    const dawn = image(sky.pbrMetallicRoughness.baseColorTexture);
+    expect(dawn).toMatchObject({ name: 'Dawn', mimeType: 'image/jpeg', extras: { width: 4096 } });
+    const skyView = modelData.bufferViews[dawn.bufferView]!;
+    const panorama = binary.subarray(skyView.byteOffset, skyView.byteOffset + skyView.byteLength);
+    expect(panorama.equals(await readFile(join(root, 'scripts/orbit/sky.jpg')))).toBe(true);
     expect(image(sky.normalTexture)).toMatchObject({ name: 'Shoreline', mimeType: 'image/png', extras: { width: 512 } });
-    expect(image(sky.emissiveTexture)).toMatchObject({ name: 'Clouds', extras: { width: 2048 } });
+    expect(sky.emissiveTexture).toBeUndefined();
     const falls = part('Sky').extras!.falls!;
     expect(falls).toHaveLength(1);
     expect(falls[0]).toHaveLength(6);
     const baked = await readFile(join(root, 'dist/assets', light!));
+    expect(orbit.querySelector('#download')?.getAttribute('data-mb')).toBe(((bytes.length + baked.length) / 1e6).toFixed(1));
+    const mobile = await readFile(join(root, 'dist/assets', portable!));
+    expect(orbit.querySelector('#download')?.getAttribute('data-compact')).toBe(((mobile.length + baked.length) / 1e6).toFixed(1));
+    expect(mobile.length).toBeLessThan(bytes.length);
+    const mobileEnd = 20 + mobile.readUInt32LE(12);
+    const smaller = JSON.parse(mobile.toString('utf8', 20, mobileEnd)) as typeof modelData;
+    const mobileBinary = mobile.subarray(mobileEnd + 8);
+    expect(smaller.nodes).toEqual(modelData.nodes);
+    expect(smaller.accessors).toEqual(modelData.accessors);
+    expect(smaller.images.map(({ extras }) => extras.width)).toEqual(
+      modelData.images.map(({ extras: { width } }) => width <= 1024 ? width : Math.max(1024, width / 2)),
+    );
+    function block(data: Buffer, view: typeof modelData.bufferViews[number]) {
+      const { byteOffset, byteLength } = view.extensions?.EXT_meshopt_compression ?? view;
+      return data.subarray(byteOffset, byteOffset + byteLength);
+    }
+    expect(block(binary, modelData.bufferViews[relief.bufferView]!).equals(await readFile(join(root, 'scripts/orbit/relief.jpg')))).toBe(true);
+    for (const [i, view] of modelData.bufferViews.entries()) {
+      if (modelData.images.some((image) => image.bufferView === i && image.extras.width > 1024)) continue;
+      expect(block(binary, view).equals(block(mobileBinary, smaller.bufferViews[i]!))).toBe(true);
+    }
     // A same-size reorder silently assigns lighting to the wrong cliffs.
     const layout = createHash('sha256').update(JSON.stringify([islands, grid, sun]));
     let staticVertices = 0;
@@ -217,8 +246,7 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
       const { attributes, indices } = primitive(name);
       for (const i of [attributes.POSITION, attributes.NORMAL, indices]) {
         const view = modelData.bufferViews[modelData.accessors[i]!.bufferView]!;
-        const { byteOffset, byteLength } = view.extensions?.EXT_meshopt_compression ?? view;
-        layout.update(binary.subarray(byteOffset, byteOffset + byteLength));
+        layout.update(block(binary, view));
       }
       for (const row of instances) {
         layout.update(new Float32Array(placement(row).elements));
@@ -234,7 +262,7 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
     const faceSize = grid.width * grid.height;
     const skyBlue = (face: number) => baked[(staticVertices + (face + 1) * faceSize - 1) * 4 + 2]!;
     expect(skyBlue(2)).toBeGreaterThan(skyBlue(3));
-    expect(layout.update(baked).digest('hex')).toBe('67cd16f0f81cd1fe2dc055e65b66f95f9079aea2930c8da63702c6fe4c6b8b92');
+    expect(layout.update(baked).digest('hex')).toBe('dec6a856f6871af0fe84b9d8de748ae2284a5158b01d02b1be03393b8b331e62');
     const whale = primitive('Humpback');
     expect(count('Humpback')).toBe(120644);
     expect(modelData.accessors[whale.indices]!.count / 3).toBe(219982);

@@ -19,7 +19,7 @@ void main(){
         rest=center+u*(vec2(20.,17.)+32.*fourth+92.*edge+2180.*edge*edge*edge);
     }
     rippleUV=rest;
-    flowUV=rest-vec2(.097,.034)*swellTime;
+    flowUV=rest-vec2(.097,.034)*t;
     windScale=mix(1.,.5,shelter(rest));
     vec3 dx,dz;
     pos=sea(rest,dx,dz);
@@ -74,12 +74,12 @@ void main(){
         if(dot(delta,delta)>64.)continue;
         vec2 flow=pools[i].zw;
         float reach=1.42+4.41*length(flow);
-        vec2 churn=textureLod(noiseField,pos.xz*.013-.026*flow*swellTime,1.).ba-.5;
+        vec2 churn=textureLod(noiseField,pos.xz*.013-.026*flow*t,1.).ba-.5;
         vec2 local=delta/reach-.27*flow;
         local-=.52*flow*dot(flow,local);
         float r=max(.035,length(local)+.49*churn.x);
         float pressure=sm(1.27,.24,r);
-        float phase=17.2*r-4.73*swellTime;
+        float phase=17.2*r-4.73*t;
         float crest=exp(-sq((r-.38)*4.37));
         plunge+=pressure*(.58+.68*crest+1.36*churn.y)*(.46+.54*sm(.06,.31,r));
         pos.y+=pressure*(.27*crest-.24*sm(.4,.05,r)+.096*sin(phase)+.73*churn.x);

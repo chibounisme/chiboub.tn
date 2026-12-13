@@ -29,8 +29,35 @@ vec3 deband(sampler2D image,vec3 center,vec2 offset){
 }
 #endif
 
+uniform sampler2D mirror;
+uniform bool reduced;
+
+vec3 shutter(vec4 center){
+    vec2 pixels=vec2(textureSize(sceneMap,0));
+    vec4 v=textureLod(mirror,uv,0.);
+    // At the silhouette, pull nearby motion from the premultiplied mip chain.
+    if(v.a<.4)v=textureLod(mirror,uv,clamp(log2(min(pixels.x,pixels.y)/150.),1.,5.));
+    if(v.a<.02)return center.rgb;
+    v.rgb/=v.a;
+    v.xy=(v.xy-.5)/8.;
+    if(v.b>center.a+.012)return center.rgb;
+    float travel=length(v.xy*pixels);
+    if(travel<.65)return center.rgb;
+    float edge=sm(.018,.005,abs(v.b-center.a));
+    vec3 sum=center.rgb;
+    for(int i=-5;i<=5;i++){
+        if(i==0)continue;
+        vec4 tap=textureLod(sceneMap,uv+v.xy*(float(i)/11.),0.);
+        float weight=sm(.029,.011,abs(tap.a-v.b));
+        weight=max(weight,edge*sm(-.019,-.006,tap.a-v.b));
+        sum+=mix(center.rgb,tap.rgb,weight);
+    }
+    return mix(center.rgb,sum/11.,sm(.65,1.9,travel));
+}
+
 vec3 develop(){
     vec4 scene=textureLod(sceneMap,uv,0.);
+    if(shot==3&&!reduced)scene.rgb=shutter(scene);
     vec3 light=localLight(scene.a);
     vec2 size=vec2(textureSize(sceneMap,0));
     float span=min(size.x,size.y);

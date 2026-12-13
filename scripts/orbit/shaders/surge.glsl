@@ -31,7 +31,7 @@ vec3 sea(vec2 rest,out vec3 dx,out vec3 dz){
     float distanceXZ=length(rest-eye.xz);
     float range=sm(280.,95.,distanceXZ);
     float lee=shelter(rest);
-    vec3 pos=swells(rest,swellTime,range*mix(1.,.6,lee),dx,dz);
+    vec3 pos=swells(rest,t,range*mix(1.,.6,lee),dx,dz);
     float lod=log2(max(1.,distanceXZ*.047));
     pos+=(textureLod(displacement,rest/wavePeriods.x,lod).xyz-.5)*range*mix(1.,.5,lee);
     return pos;
@@ -52,7 +52,7 @@ float rockDistance(vec3 p){
 float runup(vec3 p,inout vec3 dx,inout vec3 dz){
     float wash=sm(.43,.04,rockDistance(p));
     if(wash<=0.)return 0.;
-    float eddy=fbm(p.xz*.67+swellTime*vec2(.17,-1.18))-.5;
+    float eddy=fbm(p.xz*.67+t*vec2(.17,-1.18))-.5;
     float lift=(.13+.29*sm(-.48,.87,p.y)+.65*eddy)*(1.-.56*shelter(p.xz));
     dx.y+=(sm(.43,.04,rockDistance(p+vec3(.375,0.,0.)))-wash)*lift/.375;
     dz.y+=(sm(.43,.04,rockDistance(p+vec3(0.,0.,.375)))-wash)*lift/.375;
@@ -61,14 +61,22 @@ float runup(vec3 p,inout vec3 dx,inout vec3 dz){
 
 const vec2 divePoint=vec2(-30.,25.);
 const vec2 jaw=vec2(-2.,0.);
-const vec2 finStart=vec2(3.24,-3.05);
-const vec2 finSpan=vec2(1.39,2.54);
+const vec2 finStart=vec2(3.09,-3.02);
+const vec2 finSpan=vec2(1.54,2.51);
 const float emergence=25.439;
 const float finContact=27.0;
 const float landing=27.459;
 
 vec2 pectoral(float u){
     return finStart+finSpan*vec2(u,u*(2.-u));
+}
+
+vec2 bladeTrack(float u){
+    return vec2(-5.+3.*u,-.69+1.26*u+2.43*(1.-exp(-2.47*u)));
+}
+
+float bladeTime(float u){
+    return 27.+u-.12*sm(.20,.58,u);
 }
 
 vec2 flank(float x){
@@ -150,10 +158,12 @@ vec4 disturbance(vec2 p,float time){
     }
     if(time>26.55&&time<33.34){
         float u=clamp((p.x+5.)/3.,-.25,2.43);
-        vec2 delta=p-vec2(-5.+3.*u,-.69+1.26*u+2.43*(1.-exp(-2.47*u)));
-        float age=time-27.-u;
+        vec2 delta=p-bladeTrack(u);
+        float age=time-bladeTime(u);
         float trail=sm(-.19,.13,age)*sm(3.9,.13,age)*exp(-sq(length(delta+eddy)*(1.43-.21*age)));
-        q.y+=trail*(.12+.73*chop.y);
+        float blade=sm(-.24,.11,u)*sm(2.3,1.5,u)*exp(-sq(6.*age)-sq(2.4*(delta.y-.24+.48*chop.x)));
+        q.y+=trail*(.12+.73*chop.y)*sm(.95,.05,age)+blade*(.275+.51*eddy.x+.48*chop.y);
+        q.w+=blade*(1.28+.84*chop.y);
         q.w+=trail*(.93+1.43*eddy.y+1.32*chop.x);
         q.xz+=trail*(.28*delta+.48*chop);
     }

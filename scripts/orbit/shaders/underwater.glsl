@@ -49,7 +49,7 @@ vec3 throughSurface(vec3 color,vec3 pos,vec3 rd,vec3 N,vec3 reflected,float fres
     vec4 start=windowVP*vec4(pos,1.);
     vec4 stepClip=windowVP*vec4(ray,0.);
     if(ray.y>=0. || stepClip.w<=0.)return color;
-    const float reach=22.;
+    float reach=shot==1?28.:22.;
     vec2 a=(animalVP*vec4(pos,1.)).xy;
     vec2 b=a+(animalVP*vec4(ray,0.)).xy*reach;
     if(any(greaterThan(min(a,b),vec2(1.))) || any(lessThan(max(a,b),vec2(-1.))))return color;
@@ -74,14 +74,15 @@ vec3 throughSurface(vec3 color,vec3 pos,vec3 rd,vec3 N,vec3 reflected,float fres
             if(error<min(.24,path)){
                 vec4 hit=start+stepClip*path;
                 vec2 at=.5+.5*hit.xy/hit.w;
-                float footprint=.006*path*sqrt(path)*focal/hit.w;
+                float spread=.006*sqrt(path)+.039*sq(1.+dot(rd,N));
+                float footprint=spread*path*focal/hit.w;
                 vec4 skin=textureLod(transmission,at,log2(max(1.,footprint)));
                 vec3 fog=seaFog(vec3(0.),ray,path);
-                vec3 direct=skin.rgb*seaTransmission(path);
+                vec3 direct=skin.rgb*seaTransmission(path)/sq(ior);
                 vec3 scatter=fog/seaFog(vec3(0.),ray,200.);
                 vec3 water=color-reflected*fresnel*shade;
                 float edge=sm(.5,.47,max(abs(at.x-.5),abs(at.y-.5)));
-                float weight=edge*sm(reach,8.,path)*sm(.24,.07,error);
+                float weight=edge*sm(reach,shot==1?13.:8.,path)*sm(.24,.07,error);
                 return color+weight*((1.-fresnel)*shade*direct-skin.a*water*(1.-scatter));
             }
         }

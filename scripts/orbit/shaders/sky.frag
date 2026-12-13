@@ -1,11 +1,6 @@
-uniform sampler2D clouds;
 uniform mat4 invVP;
 in vec2 uv;
 out vec4 frag;
-
-float marineCloud(vec2 p,float bias){
-    return texture(clouds,p,bias).r*sm(.46,.34,abs(fract(p.y)-.5));
-}
 
 void main(){
     vec3 ray=normalize((invVP*vec4(uv*2.-1.,1.,1.)).xyz);
@@ -17,23 +12,19 @@ void main(){
     float h=max(0.,ray.y);
     float angle=length(ray-lightDir);
     float edge=max(.00005,.5*fwidth(angle));
+    vec2 wind=vec2(ray.x+.28*ray.y,1.94*ray.y-.128*ray.x)-t*vec2(.00035,.00004);
+    vec2 vapor=texture(noiseField,wind*.36).ba-.5;
+    float veil=texture(noiseField,wind*1.05+.025*vapor).b-.5;
+    float haze=sm(.024,.129,h)*sm(.028,.176,angle);
     vec3 sky=skyLight(ray,mirrorPass==0?0.:1.);
-    vec2 layer=(ray.xz/(.215+h)-vec2(.38,.925)*(.005*t))*vec2(.146,.208)+vec2(.519,1.386);
-    vec2 curl=texture(noiseField,layer*.64).ba-.5;
-    layer+=.011*curl;
-    float cloud=marineCloud(layer,0.);
-    float shade=marineCloud(layer+lightDir.xz*vec2(.002,.005),1.4);
-    float scud=marineCloud(layer*2.47+vec2(.12,.46),0.);
-    float vapor=.54*cloud+.27*shade+.31*scud+.21*curl.y;
-    float cover=sm(.1,.81,vapor)*sm(.0,.055,h)*sm(.008,.087,angle);
-    vec3 bank=mix(vec3(.145,.202,.257),vec3(.038,.072,.121),shade);
-    bank+=warm*(.211+.77*max(0.,cloud-shade))*exp(-6.1*angle);
-    sky=mix(sky,bank,.62*cover);
-
+    sky*=mix(1.,clamp(.77-.42*vapor.x-.26*veil,.50,1.11),haze);
+    sky*=.54+.39*sm(.07,.93,lum(sky));
+    float falloff=1./(1.+sq(angle/.038));
+    sky+=vec3(1.,.59,.245)*(1.26*falloff+.048*exp(-7.7*angle));
+    // Reflections and transmission add their own image of the solar disc.
+    if(mirrorPass==0)sky+=warm*(2.41*exp(-sq(angle/.014))+2.23*sm(.004625+edge+.00144,.004625-edge-.00144,angle));
 #ifdef PACKED
-    sky/=1.+.27*sq(lum(sky));
+    sky/=1.+max(vec3(0.),sky-vec3(.3,.36,.57))*vec3(.32,.26,.71);
 #endif
-    // The water's specular lobe already includes the 0.53 degree solar disc.
-    if(mirrorPass==0)sky+=warm*16.*sm(.004625+edge,.004625-edge,angle);
     frag=vec4(sky,1.);
 }

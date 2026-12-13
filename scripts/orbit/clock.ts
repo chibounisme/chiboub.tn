@@ -54,7 +54,7 @@ export function flightClock(signal: AbortSignal, interrupted: () => void) {
       audio = context;
       latency = 0;
       context.onstatechange = () => {
-        if (context.state !== 'running' && source?.node.context === context) interrupted();
+        if (context === audio && context.state !== 'running' && !signal.aborted) interrupted();
       };
     }
     const [, track] = await Promise.all([audio.resume(), buffer ?? load(audio, request)]);

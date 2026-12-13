@@ -1,6 +1,6 @@
 uniform float focal;
 uniform vec2 viewSize;
-uniform vec3 sprayShutter;
+uniform float sprayShutter;
 out vec4 light;
 out float vapor;
 out vec2 stretch,glint;

@@ -14,7 +14,7 @@ void main(){
         }
         float r=dot(p,p);
         if(r>=1.)discard;
-        vec2 st=p*3.4+vapor-vec2(.37,.7)*swellTime;
+        vec2 st=p*3.4+vec2(vapor,vapor*3.19)-vec2(.37,.7)*t;
         vec2 billow=textureLod(noiseField,st*.026,0.).ba-.5;
         float wisps=fbm(st*3.7+billow*3.6);
         float cloud=sm(-.24,.3,billow.x+.61*billow.y+1.17*(wisps-.5));

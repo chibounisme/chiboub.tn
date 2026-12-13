@@ -37,7 +37,7 @@ void main(){
         vec3 band=linearColor(texture(strata,bed).rgb);
         albedo=vec3(.015+.51*lum(band)+.37*lum(stone));
     }
-    float distant=sm(162.,412.,d);
+    float distant=sm(180.,336.,d);
     vec3 N=normalize(base+relief*mix(1.25,.32,distant));
     float variance=dot(dFdx(N),dFdx(N))+dot(dFdy(N),dFdy(N));
     vec2 fleck=texture(noiseField,st*.061).ba;
@@ -54,14 +54,6 @@ void main(){
     rock=mix(rock,vec3(.023,.029,.012)*(.38+joint),wrack);
     float shells=sm(.63,.84,.63*fleck.x+.37*weather)*sm(.76,.06,abs(tide-.95));
     rock=mix(rock,vec3(.29,.27,.215),shells*minerals.r);
-
-    if(distant>0.){
-        vec2 cracks=textureLod(noiseField,st*vec2(.00058,.00019)+.009*fold,0.).ba;
-        float slope=sm(.32,.77,cracks.x+.51*fold.y+.17*(weather-.5)-.4*(n.y-.5));
-        vec3 mountain=mix(vec3(.015,.029,.027),vec3(.123,.144,.15),slope);
-        rock=mix(rock,mountain*(.46+cracks.y),distant);
-        moss*=1.-distant;
-    }
 
     bool below=shot==3 && mirrorPass==0;
     if(mirrorPass!=0 && point.y<0.)discard;

@@ -6,7 +6,7 @@ out float density;
 void main(){
     const float bounds[5]=float[5](0.,.25,.375,.8125,1.);
     int source=uv.x<bounds[1]?JAW:uv.x<bounds[2]?FIN:uv.x<bounds[3]?FLANK:LIP;
-    if(sprayTime<onset[source]){
+    if(t<onset[source]){
         pos=vec3(0.);
         gl_Position=vp*vec4(pos,1.);
         coord=uv;

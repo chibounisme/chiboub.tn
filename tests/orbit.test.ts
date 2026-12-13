@@ -48,7 +48,7 @@ test('only the opening drift and the eased portrait pan move the camera', () => 
   for (const aspect of [16 / 9, 1, 3 / 4, 390 / 844, 1 / 3]) {
     for (const reduced of [false, true]) {
       for (const [start, end, position] of [
-        [0, 9, [-42.04, 2, 90.5]], [9, 12, [-13, 32, 24]],
+        [0, 9, [-42.04, 2, 90.5]], [9, 12, [-13, 19, 23]],
         [12, 24, [-1.2, 4.1, 40]], [24, 43, [13.6431, -7.151, -4.9452]],
       ] as const) {
         aim(camera, start, aspect, reduced);
@@ -100,22 +100,23 @@ test('the waterfall stays in frame, the blow clears the glare and the fluke cros
   }
 });
 
-test('the high view shows both fins and cuts to the same patch of water', () => {
+test('the visible fins lead the eye to where the jaw breaks the surface', () => {
   const camera = new PerspectiveCamera();
   for (const [width, height] of sizes) {
     for (const reduced of [false, true]) {
       aim(camera, 12 - 1 / FPS, width / height, reduced);
-      // Surface intersections of the refracted rays to the jaw and both fin tips in frame 359.
-      const shadow = project(camera, -4.4743, 0, 1.6936);
-      const far = project(camera, -8.8987, 0, 1.2384);
-      const near = project(camera, -6.6397, 0, 7.9677);
-      assert.ok(far.x > 0.04 && far.x < shadow.x && shadow.x < near.x);
-      assert.ok(near.y > far.y && near.y < 0.86);
-      aim(camera, 12, width / height, reduced);
-      const patch = project(camera, -3.8353, 0, 0.3777);
-      assert.ok(patch.x > 0.18 && patch.x < 0.4 && patch.y > 0.55 && patch.y < 0.77);
-      close(shadow.x, patch.x, 0.01);
-      close((shadow.y + far.y) / 2, patch.y, 0.04);
+      // Refracted surface intersections at frames 310, 345 and 359.
+      const early = project(camera, -10.876, 0, 8.124);
+      assert.ok(early.x > 0.1 && early.y < 0.92);
+      assert.ok(project(camera, -11.132, 0, 4.649).x > 0.06);
+      assert.ok(project(camera, -9.358, 0, 10.598).y < 0.9);
+      const far = project(camera, -9.257, 0, 2.867);
+      const near = project(camera, -7.328, 0, 9.215);
+      assert.ok(far.x < near.x && near.y > far.y);
+      aim(camera, 393 / FPS, width / height, reduced);
+      const patch = project(camera, -2, 0, 0);
+      close((far.x + near.x) / 2, patch.x, 0.055);
+      close((far.y + near.y) / 2, patch.y, 0.06);
     }
   }
 });
@@ -147,7 +148,9 @@ test('the near eye crosses the refracted sunlight and reduced motion gives the p
       aim(camera, LENGTH, width / height, reduced);
       const light = new Vector3(0.224, 0.115, -1).normalize().divideScalar(1.333).setY(0);
       light.y = Math.sqrt(1 - light.lengthSq());
-      assert.ok(camera.getWorldDirection(new Vector3()).angleTo(light) < 0.00001);
+      const sun = project(camera, ...light.add(camera.position).toArray());
+      assert.ok(sun.x > 0.38 && sun.x <= 0.501);
+      close(sun.y, 0.5, 0.005);
       // The jaw at frame 725 and trailing fluke at 1162 must both clear the crop.
       const jaw = project(camera, 9.41, -5.576, -7.262);
       const fluke = project(camera, 29.87, -5.191, -16.19);
@@ -155,8 +158,8 @@ test('the near eye crosses the refracted sunlight and reduced motion gives the p
       assert.ok(fluke.x > 1 || fluke.y > 1);
       const entry = project(camera, 13.158, -4.094, -8.099);
       const pass = project(camera, 14.837, -3.932, -8.523);
-      assert.ok(entry.x > 0.18 && entry.x < 0.5 && entry.y > 0.4 && entry.y < 0.5);
-      assert.ok(pass.x > 0.5 && pass.x < 0.61 && pass.y > 0.5 && pass.y < 0.55);
+      assert.ok(entry.x > 0.1 && entry.x < sun.x && entry.y > 0.4 && entry.y < 0.5);
+      assert.ok(pass.x > sun.x && pass.x < 0.61 && pass.y > 0.5 && pass.y < 0.55);
       assert.ok(pass.x - entry.x < travel);
       travel = pass.x - entry.x;
     }

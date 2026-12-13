@@ -72,7 +72,7 @@ void main(){
     vec3 banks=texture(coast,shore).rgb;
     float rock=mix(1.,mix(banks.g,pos.y<0.?banks.r:banks.b,sat(abs(pos.y))),boundary);
     float contact=sm(.192,.025,rock+.36*turbulence.x+.21*water.x+.12*turbulence.y);
-    float reef=sm(.61,.071,rock+.032*sin(rock*26.-swellTime*1.7)+.73*tear);
+    float reef=sm(.61,.071,rock+.032*sin(rock*26.-t*1.7)+.73*tear);
     foam+=contact*(.27+.29*crest+.21*breaks)+reef*(.04+.53*sm(-.066,.14,turbulence.y-turbulence.x));
     foam+=plunge*(1.14+1.86*tear+.63*turbulence.z);
     foam+=aeration*max(.13,1.+1.73*tear+1.14*turbulence.z);
@@ -138,7 +138,7 @@ void main(){
     vec3 clear=color;
     color=throughSurface(color,pos,rd,N,reflected,fresnel,shade,foam);
     color=mix(color,clear,occlusion.z);
-    color+=warm*min(12.,spec*2.3)*shade*direct*sq(1.-foam);
+    color+=warm*min(12.,spec*2.3)*shade*direct*sq(1.-foam)*sm(468.,116.,d);
     vec3 bubbles=bounce.rgb*(.38+.43*sky)+warm*direct*(.18+.66*mix(sunAngle,.24,.54*foam));
     bubbles+=vec3(.044,.086,.113)*sat(.34+aeration+.62*contact+plunge);
     bubbles+=vec3(.16,.174,.18)*sm(.21,.97,aeration)*(.73+.65*sky+1.15*tear);
@@ -146,7 +146,7 @@ void main(){
     bubbles*=1.-.23*occlusion.x;
     color=mix(color,bubbles,foam*(.94-.041*ridge));
     color*=1.-.37*occlusion.y*(1.-.67*foam);
+    color=mix(color,vec3(.018,.044,.063)+.34*reflected,sm(155.,421.,d));
     color=air(color,pos,rd,d);
-    if(d>142.)color=mix(color,horizonLight(sat(dot(rd,lightDir))),sm(142.,470.,d));
     frag=vec4(color,1.);
 }

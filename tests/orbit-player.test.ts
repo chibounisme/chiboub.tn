@@ -156,8 +156,10 @@ it('confirms, changes and cancels a queued start while progress remains live', a
   expect(button('start').textContent).toBe('Cancel');
   report('Loading coast and light', 9);
   expect(status.textContent).toContain('Will play with sound');
-  expect(root.querySelector('#download')?.textContent).toBe('9 MB');
+  expect(root.querySelector('#download')?.textContent).toBe(`9 of ${root.querySelector('#download')?.getAttribute('data-mb')} MB`);
   expect(root.querySelector('#download')?.ariaHidden).toBe('true');
+  report('Loading coast and light', 10, true);
+  expect(root.querySelector('#download')?.textContent).toBe(`10 of ${root.querySelector('#download')?.getAttribute('data-compact')} MB`);
   button('silent').click();
   expect(fetchAudio.mock.calls[0]![1]?.signal?.aborted).toBe(true);
   report('Preparing the scene');
@@ -297,7 +299,7 @@ it('keeps quality fixed and never steers, including after a drag or a pointer cr
   canvas.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: 22 }));
   tick(0.5);
   expect(world.draw).toHaveBeenCalledTimes(count);
-  expect(world.draw.mock.calls.every((call) => call[3] === 0 && call[4] === 0 && call[5] === 2)).toBe(true);
+  expect(world.draw.mock.calls.every((call) => call[3] === 2)).toBe(true);
 });
 
 it('reframes at the held instant through mobile bars and rotation, respecting a user pause', async () => {
@@ -320,6 +322,16 @@ it('reframes at the held instant through mobile bars and rotation, respecting a 
   tick(1);
   expect(world.draw.mock.lastCall?.[2]).toBe(14);
   expect(create).toHaveBeenCalledOnce();
+});
+
+it('uses the current viewport for supersampling after entering and leaving fullscreen', async () => {
+  const { size, tick, resize } = await setup();
+  for (const [width, height, scale] of [[960, 540, 2], [2560, 1440, 1], [1280, 720, 1.5]] as const) {
+    Object.assign(size, { width, height });
+    resize();
+    tick(0);
+    expect(world.draw.mock.lastCall).toEqual([width, height, 0, scale, false]);
+  }
 });
 
 it('holds a start through a collapsed viewport and resumes only after a visible frame', async () => {
@@ -376,11 +388,11 @@ it('applies reduced motion before play and at the same instant on a preference c
   advance(8);
   await vi.advanceTimersByTimeAsync(5000);
   expect(root.hasAttribute('data-quiet')).toBe(false);
-  expect(world.draw).toHaveBeenLastCalledWith(1280, 720, 8, 0, 0, 1.5, true);
+  expect(world.draw).toHaveBeenLastCalledWith(1280, 720, 8, 1.5, true);
   motion.matches = false;
   motion.dispatchEvent(new Event('change'));
   tick(0.2);
-  expect(world.draw).toHaveBeenLastCalledWith(1280, 720, 8, 0, 0, 1.5, false);
+  expect(world.draw).toHaveBeenLastCalledWith(1280, 720, 8, 1.5, false);
   await vi.advanceTimersByTimeAsync(5000);
   expect(root.hasAttribute('data-quiet')).toBe(true);
   motion.matches = true;
@@ -422,7 +434,7 @@ it('reduces allocations behind the poster once, then retains that setting throug
   advance(LENGTH);
   button('play').click();
   advance(2);
-  expect(world.draw.mock.calls.every((call) => call[0] === 960 && call[1] === 540 && call[5] === 1)).toBe(true);
+  expect(world.draw.mock.calls.every((call) => call[0] === 960 && call[1] === 540 && call[3] === 1)).toBe(true);
   expect(create).toHaveBeenCalledTimes(2);
 });
 
@@ -599,6 +611,24 @@ it('holds the last visible moment instead of skipping the landing after a long s
   expect(world.draw.mock.lastCall?.[2]).toBe(17);
 });
 
+it('resumes a stalled interruption at the last visible cue on the first attempt', async () => {
+  const { audio, start } = audioDevice();
+  const { root, button, advance } = await setup({ start: false });
+  button('start').click();
+  await vi.advanceTimersByTimeAsync(0);
+  advance(0.5, audio);
+  audio.currentTime = 4;
+  audio.state = 'interrupted';
+  audio.onstatechange();
+  audio.state = 'running';
+  button('play').click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(start).toHaveBeenLastCalledWith(4, 0.5);
+  advance(0.5, audio);
+  expect(root.dataset.state).toBe('playing');
+  expect(world.draw.mock.lastCall?.[2]).toBe(1);
+});
+
 it('lets the viewer change to muted during decoding without a late unmute', async () => {
   const { audio, start } = audioDevice();
   const decoding = deferred<{ duration: number }>();
@@ -626,18 +656,40 @@ it('cancels a queued sound start if the device suspends after decoding but befor
   await vi.advanceTimersByTimeAsync(0);
   audio.state = 'suspended';
   audio.onstatechange();
+  audio.state = 'running';
+  audio.onstatechange();
   first.resolve();
   await vi.advanceTimersByTimeAsync(0);
   expect(root.dataset.state).toBe('ready');
-  expect(status.textContent).toContain('Sound unavailable');
-  expect(start).not.toHaveBeenCalled();
-  audio.state = 'running';
-  audio.onstatechange();
+  expect(status.textContent).toContain('Sound interrupted');
   expect(start).not.toHaveBeenCalled();
   button('start').click();
   await vi.advanceTimersByTimeAsync(0);
   expect(start).toHaveBeenCalledExactlyOnceWith(0, 0);
   expect(fetchAudio).toHaveBeenCalledOnce();
+});
+
+it.each(['paused', 'ended'])('preserves the %s state on a late sound toggle or retry', async (state) => {
+  const { audio, start } = audioDevice();
+  const { button, root, advance } = await setup();
+  advance(state === 'ended' ? LENGTH : 2);
+  if (state === 'paused') button('play').click();
+  const resume = deferred<void>();
+  audio.resume.mockReturnValueOnce(resume.promise);
+  press('m');
+  press('m');
+  resume.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(root.dataset.state).toBe(state);
+  audio.resume.mockRejectedValueOnce(new Error('blocked'));
+  press('m');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(button('play').ariaLabel).toBe('Retry sound');
+  button('play').click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(button('sound').ariaLabel).toBe('Mute');
+  expect(root.dataset.state).toBe(state);
+  expect(start).not.toHaveBeenCalled();
 });
 
 it('keeps sound changes independent of pause and the end hold', async () => {
