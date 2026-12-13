@@ -1,5 +1,5 @@
 uniform vec3 guide;
-uniform sampler2D mirror,coast,transmission,slopes,foamMap;
+uniform sampler2D mirror,coast,transmission,chopMap,slopes,foamMap;
 uniform mat4 mirrorVP;
 uniform float swimDepth;
 uniform bool swimmer;
@@ -31,11 +31,11 @@ float penumbra(vec3 p,float foam){
 }
 
 vec4 ripples(vec2 p,vec2 dx,vec2 dy){
-    vec4 low=textureGrad(slopes,p/14.,dx/14.,dy/14.);
-    vec4 high=textureGrad(slopes,p.yx/5.2+.37,dx.yx/5.2,dy.yx/5.2);
-    vec2 a=low.xy-.5,b=high.yx-.5;
-    float variance=max(0.,low.z*.25-dot(a,a))+.18*max(0.,high.z*.25-dot(b,b));
-    return vec4(a+.42*b,variance,low.w-.5);
+    vec4 low=textureGrad(chopMap,p/wavePeriods.x,dx/wavePeriods.x,dy/wavePeriods.x);
+    vec4 high=textureGrad(slopes,p/wavePeriods.y,dx/wavePeriods.y,dy/wavePeriods.y);
+    vec2 a=low.xy-.5,b=high.xy-.5;
+    float variance=max(0.,low.z*.25-dot(a,a))+max(0.,high.z*.25-dot(b,b));
+    return vec4(a+b,variance,2.*(low.w-.5)+.6*(high.w-.5));
 }
 
 vec3 currents(vec2 st,vec2 dx,vec2 dy){
@@ -62,7 +62,14 @@ void main(){
     vec2 du=dFdx(rippleUV),dv=dFdy(rippleUV);
     float roller=sm(7.,8.4,t)*sm(11.62,10.57,t);
     float curl=roller*sm(.29,4.8,pos.y);
+    vec4 water=ripples(rippleUV,du,dv);
     vec2 flowUV=rippleUV+vec2(-.061,.029)*swellTime;
+    if(roller>0.){
+        vec2 drift=textureLod(noiseField,rippleUV*.006-vec2(0.,.014*swellTime),1.).ba-.5;
+        flowUV+=roller*((swellTime-15.32)*vec2(3.6,.41)+.89*drift);
+        du=dFdx(flowUV);
+        dv=dFdy(flowUV);
+    }
     if(t>20.){
         vec2 drift=flowUV-vec2(5.35,-.24);
         float wake=sm(20.,23.87,t)*exp(-.0032*dot(drift,drift));
@@ -71,10 +78,9 @@ void main(){
         du=dFdx(flowUV);
         dv=dFdy(flowUV);
     }
-    vec4 water=ripples(rippleUV,du,dv);
     vec3 turbulence=currents(flowUV,du,dv);
     float lace=0.;
-    vec2 fold=flowUV*vec2(.74,2.19)+turbulence.xy*.081;
+    vec2 fold=flowUV*vec2(1.36,2.31)+vec2(.36*pos.y,0.)+turbulence.xy*.089;
     vec2 fx=dFdx(fold),fy=dFdy(fold);
     if(curl>0.){
         vec4 rippled=ripples(fold,fx,fy);
@@ -92,9 +98,9 @@ void main(){
     float tear=water.z+.67*water.w;
     float crest=sm(.23,2.08,pos.y+1.5*tear);
     float breaks=sm(.21,.51,compression+.34*crestChop+.43*tear+.08*crest);
-    float cap=sm(.11,.92,aeration+tear*1.78+water.w*.71)*sm(0.,.48,aeration);
-    float foam=.76*breaks*sq(1.-wall)*(1.-.97*curl)+.96*cap;
-    foam+=wall*crest*sm(.124,.31,water.w+.36*water.z+.46*turbulence.z);
+    float cap=sm(.07,1.,aeration+tear*1.67+water.w*.71)*sm(0.,.41,aeration);
+    float foam=.67*breaks*sq(1.-wall)*(1.-.74*roller)*(1.-.92*curl)+.83*cap;
+    foam+=.34*wall*crest*sm(.16,.37,water.w+.36*water.z+.46*turbulence.z);
 
     vec2 shore=(pos.xz+96.)/vec2(192.,384.);
     float boundary=sm(.5,.47,max(abs(shore.x-.5),abs(shore.y-.5)));
@@ -104,12 +110,12 @@ void main(){
     float contact=sm(.192,.025,rock+.36*water.z+.21*water.x+.12*water.w);
     float reef=sm(.61,.071,rock+.032*sin(rock*26.-swellTime*1.7)+.73*tear);
     foam+=contact*(.41+.35*crest+.21*breaks)+reef*(.06+.71*sm(-.082,.104,water.w-water.z));
-    foam+=plunge*(1.24+2.1*tear+.63*turbulence.z);
+    foam+=plunge*(1.14+1.86*tear+.63*turbulence.z);
     if(t>12.05 && t<19.2) {
         vec2 wake=(pos.xz-vec2(-2.84,.21))*vec2(.78,1.);
         float radius=1.43+max(0.,sprayTime-12.03)*2.49;
         float plume=sm(12.48,13.23,t)*sm(19.2,14.31,t)*sm(radius,1.03,length(wake)+tear*5.);
-        foam+=plume*(.67+.47*sm(-.08,.11,water.w));
+        foam+=plume*(.41+.54*sm(-.04,.14,water.w));
     }
     if(t>18.85 && t<24.86) {
         vec2 crash=pos.xz-vec2(5.35,-.24);
@@ -122,21 +128,23 @@ void main(){
         wake+=eddy*sm(3.17+3.92*age,1.,dist+8.9*water.w)*sm(-.02,.25,tear);
         vec2 drag=pos.xz-mix(vec2(4.1,-1.9),vec2(5.7,-.2),sm(18.85,20.16,t));
         float shock=sm(18.85,19.26,t)*sm(21.,20.,t)*exp(-sq((length(drag)+tear*3.)*.94));
-        foam+=(wake+shock)*(.62+.64*sm(-.06,.11,water.w));
+        foam+=(wake+shock)*(.29+.68*sm(-.044,.14,water.w));
     }
     if(foam>.005){
         vec4 film=froth(flowUV,du,dv);
-        if(curl>0.)film=mix(film,froth(fold,fx,fy),curl);
-        lace=film.x+.71*film.y;
-        float mass=foam*(.43+water.w*2.13+.75*film.w+.62*lace+1.36*turbulence.z);
-        foam=sm(.05,.94,mass)*(.72+.37*lace+.26*film.z);
-        foam=sat(foam+sm(.04,.29,mass)*.32*lace);
-        foam*=sat(.46+.72*film.w+.61*lace+.46*film.z);
+        if(curl>0.)film=mix(film,froth(fold*1.41,fx*1.41,fy*1.41),curl);
+        lace=.72*film.x+.56*film.y;
+        float voids=film.w+.84*water.w+.72*turbulence.z+.37*(film.z-.43);
+        float coverage=1.-exp(-1.67*foam);
+        float foamEdge=sm(.06,.48,coverage)*(.29+.71*lace);
+        float holes=sm(.59,1.37,coverage+voids*.71+.28*lace);
+        foam=sat(holes+.59*foamEdge)*sat(.63+.39*film.w+.43*lace);
     }
     float lip=0.;
     float grazing=0.;
     vec3 line=vec3(0.);
-    if(t>23.4&&d<2.28){
+#ifdef DIVE
+    if(d<2.28){
         float shell=d-.42*sm(23.4,23.68,t);
         if(shell<0.)discard;
         grazing=sm(2.28,.46,d)*sm(.39,.024,abs(dot(rd,geom)));
@@ -146,7 +154,7 @@ void main(){
         line=rim*mix(vec3(.37,.79,.88),vec3(1.12,.84,.67),pow(sat(dot(rd,lightDir)),18.));
         line+=vec3(.036,.167,.203)*grazing*(.69+.57*tear);
     }
-    if(t>24.5 || (t>23.4&&!gl_FrontFacing)) {
+    if(t>24.5 || !gl_FrontFacing) {
         float waterCos=sat(dot(N,rd));
         float k=1.-sq(ior)*(1.-sq(waterCos));
         float aa=clamp(.51*fwidth(k)+2.68*variance,.024,.34);
@@ -166,6 +174,7 @@ void main(){
         return;
     }
 
+#endif
     float facing=abs(dot(-rd,N));
     vec3 ref=reflect(rd,N);
     float haze=sm(15.,170.,d);
@@ -187,37 +196,24 @@ void main(){
     vec4 bounce=irradiance(pos+geom*.37,N);
     float shade=(.6+.4*sm(.02,.43,rock))*(.56+.44*bounce.a);
     float sky=.5+.5*N.y;
-    float scatter=crest*max(0.,.53+.17*wall+.71*tear+.69*water.x)*(.51+.43*sky);
-    vec3 depth=vec3(.002,.012,.021)+vec3(.004,.022,.026)*sky;
-    float height=sm(.08,10.,pos.y+1.7*tear);
-    float sunlightThrough=backlit*(.26+.51*direct)+height*(.31+.4*direct);
-    depth+=mix(vec3(.001,.05,.069),vec3(.008,.236,.241),sunlightThrough)*scatter;
-    if(wall>0.) {
-        float caustic=sm(.18,.012,abs(water.x+water.w*.61));
-        float streak=sm(.11,.27,tear-.52*water.x);
-        float flare=(.12+.6*height+.25*aeration)*(streak+.36*caustic);
-        float lift=sm(.36,.95,N.y*.55+height*.48+water.w+water.x*.42+.32);
-        float transmitted=sq(height)*sat(dot(-N,lightDir))*backlit*(.37+.63*direct);
-        depth*=1.+wall*(.59*lift-.31);
-        depth+=vec3(.084,.31,.19)*wall*transmitted*(.71+lift);
-        depth+=vec3(.013,.15,.16)*flare*wall;
-        depth+=vec3(.16,.52,.44)*wall*sq(streak*height);
-        reflected+=vec3(.43,.68,.88)*wall*(.36+.81*height)*(.28+water.y+caustic*.49);
-    }
-    depth*=vec3(.58)+min(vec3(.74),bounce.rgb*vec3(1.29,1.06,.84));
-    depth+=vec3(.005,.085,.08)*(reef+plunge);
+    vec3 depth=vec3(.0017,.013,.024)+vec3(.003,.018,.02)*sky;
+    vec3 skylight=vec3(.59)+min(vec3(.81),bounce.rgb*vec3(1.29,1.06,.84));
+    float scatter=crest*sat(.45+.47*tear+.36*water.x)*(.38+.62*sky);
+    depth+=vec3(.003,.049,.061)*scatter*(.49+direct*backlit);
+    depth+=vec3(.005,.058,.062)*(reef+plunge);
+    depth*=skylight;
     if(curl>0.){
-        float thin=sat(.3*geom.y+.41*sm(2.1,6.,pos.y)+.35+.24*tear);
-        float thickness=(1.22-thin)/max(.19,abs(dot(N,lightDir)));
-        float through=pow(sat(dot(rd,lightDir)),7.);
-        vec3 beam=exp(-thickness*vec3(3.8,.95,.88))*vec3(.043,.618,.55)*through;
-        float streak=dot(N-geom,lightDir);
-        vec3 tint=vec3(.001,.024,.049)+beam*(.74+1.53*streak+.78*tear);
-        depth=mix(depth,tint,curl);
-        float close=sm(.44,-.28,geom.y);
-        vec3 waterColor=vec3(.018,.058,.094)+beam*.34;
-        reflected=mix(reflected,waterColor,curl*(.38+.57*close));
-        reflected+=mix(vec3(.122,.234,.303),vec3(.73,.59,.4),through)*(.52+tear)*curl*sm(-.04,.15,streak);
+        // Approximate the path through the thinning lip along the refracted sun ray.
+        float capHeight=sm(.67,6.58,pos.y+.91*tear);
+        float thickness=mix(5.4,.43,capHeight)+.49*tear;
+        float path=max(.16,thickness)/max(.28,abs(dot(geom,waterSun())));
+        vec3 transmittance=exp(-vec3(1.13,.236,.209)*path);
+        float strands=sat(.49+.95*tear+1.44*dot(N-geom,lightDir));
+        vec3 beam=vec3(.143,.323,.307)*transmittance*backlit*(.46+.54*direct);
+        depth+=curl*beam*(.39+1.36*strands);
+        float hollow=sm(.42,-.21,geom.y)*curl;
+        reflected=mix(reflected,skylight*vec3(.015,.057,.079)+.35*beam,.73*hollow);
+        direct*=1.-.77*hollow;
     }
     vec3 color=mix(depth,reflected,fresnel)*shade;
     vec3 halfRay=normalize(lightDir-rd);
@@ -236,26 +232,21 @@ void main(){
         float shape=below.a*reveal*sm(.012,.48,facing)*sm(6.5,.7,pos.y);
         float shoal=sm(9.9,10.75,t)*sm(11.95,11.68,t)*sm(.38,.93,facing);
         shoal+=sm(21.7,22.58,t)*sm(23.94,23.64,t)*sm(.0,.67,facing);
-        color+=vec3(.002,.097,.094)*shoal*(.65+water.y);
+        color+=vec3(.002,.056,.057)*shoal*skylight*(.78+.54*water.y);
         vec3 skin=vec3(.001,.011,.016)+min(below.rgb,vec3(.43))*vec3(.071,.31,.43);
         color=mix(color,mix(skin,reflected,fresnel)*shade,shape*.93);
         foam*=1.-.8*shape;
     }
-    color+=warm*min(26.,spec*3.16)*shade*direct;
-    vec3 bubbles=bounce.rgb*(.29+.58*sky)+warm*direct*(.22+.89*sat(dot(N,lightDir)))+(aeration+.62*contact)*vec3(.081,.142,.182);
-    bubbles*=.82+1.16*tear+.17*lace;
-    color=mix(color,bubbles,foam*(.81-.18*curl));
+    color+=warm*min(12.,spec*2.3)*shade*direct;
+    vec3 bubbles=bounce.rgb*(.34+.47*sky)+warm*direct*(.18+.66*sunAngle);
+    bubbles+=vec3(.044,.086,.113)*sat(.34+aeration+.62*contact+plunge);
+    bubbles*=.74+.76*tear+.41*lace;
+    color=mix(color,bubbles,foam*(.91-.24*curl));
     color*=1.-.43*occlusion.y-.18*occlusion.x;
     if(guideLight()>0.){
         vec3 lamp=guide-pos;
         float r=length(lamp);
         color+=guideLight()*vec3(1.,.47,.05)*(2.6*pow(sat(dot(ref,lamp/r)),62.)+.18)*sm(12.,.1,r);
-    }
-    if(t>21.06 && t<23.56) {
-        vec2 pulse=pos.xz-vec2(5.,0.);
-        float ring=length(pulse*vec2(.89,1.))+.68*sin(.88*pulse.y+.34*pulse.x)+.37*pos.y;
-        float glow=sm(21.06,21.71,t)*sm(23.09,22.38,t)*exp(-sq((ring-(t-21.)*6.13+tear*4.)*.83));
-        color+=vec3(.012,.58,.71)*glow*(.08+foam*(.17+.63*lace)+sm(-.02,.31,water.x));
     }
     color+=flash*(.063+.11*foam)*lightBlue;
     color=air(color,pos,rd,d);

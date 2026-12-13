@@ -1,27 +1,37 @@
 in vec4 light;
 in float vapor;
-in vec2 stretch;
+in vec2 stretch,glint;
 out vec4 frag;
-void main() {
+
+void main(){
     vec2 p=gl_PointCoord*2.-1.;
-    if(vapor<0.)p.y=p.y*(stretch.y+.12*p.x)+p.x*stretch.x+.26*p.x*p.x;
-    float radius=dot(p,p);
-    if(radius>1.) discard;
     if(vapor>0.){
-        float cloud=fbm(p*2.6+vapor-vec2(swellTime*.29,swellTime*.61));
-        frag=vec4(light.rgb,light.a*sq(1.-radius)*sm(.21,.71,cloud));
+        float r=dot(p,p);
+        if(r>=1.)discard;
+        vec2 st=p*3.4+vapor-vec2(.37,.7)*swellTime;
+        vec2 billow=textureLod(noiseField,st*.026,0.).ba-.5;
+        float wisps=fbm(st*3.7+billow*3.6);
+        float cloud=sm(-.21,.33,billow.x+.61*billow.y+.81*(wisps-.5));
+        frag=vec4(light.rgb*(.79+.38*wisps),light.a*sq(1.-r)*cloud);
         return;
     }
-    float glint=exp(-sq(length(p-vec2(.24,-.49))*7.));
     if(vapor<0.){
-        float rim=exp(-sq((radius-.71)*9.));
-        float internal=sm(.25,.6,radius)*sm(.76,.62,radius);
-        vec3 bubble=mix(vec3(.004,.026,.06),light.rgb*(.53-.36*p.y),rim);
-        float sun=glint+sm(.51,.8,p.y)*internal;
-        frag=vec4(bubble+1.52*sun,light.a*sat(.07+.49*rim+.64*internal+sun));
+        p.y=p.y*(stretch.y+.08*p.x)+p.x*stretch.x+.18*p.x*p.x;
+        float r=dot(p,p);
+        if(r>1.)discard;
+        float rim=exp(-sq((r-.64)*6.2));
+        float sun=exp(-sq(6.*length(p-.68*glint)));
+        vec3 col=light.rgb*(.51+.44*p.y)+vec3(.61,.86,.96)*sun;
+        frag=vec4(col,light.a*sat(.05+.67*rim+.74*sun));
         return;
     }
-    float side=p.x*stretch.y-p.y*stretch.x;
-    float bead=exp(-4.*(radius+3.*side*side));
-    frag=vec4(light.rgb*(.69+.54*bead+glint),light.a*bead);
+    p*=1.+length(stretch);
+    p-=stretch*clamp(dot(p,stretch)/max(.0001,dot(stretch,stretch)),-1.,1.);
+    float r=dot(p,p);
+    if(r>1.)discard;
+    float rim=sm(.12,.91,r);
+    float spec=exp(-27.*dot(p-glint,p-glint));
+    float transmitted=exp(-sq(4.7*length(p+.62*glint)));
+    vec3 radiance=light.rgb*(.52+.61*rim+1.68*transmitted+3.1*spec);
+    frag=vec4(radiance,light.a*sm(1.,.17,r));
 }

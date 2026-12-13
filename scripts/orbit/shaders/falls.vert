@@ -1,75 +1,75 @@
 in vec3 origin,pool,position;
 #ifdef DROPS
 in vec3 seed;
-uniform float focal;
-out vec4 light;
-out float vapor;
-out vec2 stretch;
 #else
-out vec3 q,coord;
+in vec2 uv;
+out vec3 q;
+out float sunlightFraction;
+flat out vec3 source,impact;
 #endif
 
-vec3 cascade(float h,float parcel,float across){
-    vec2 path=pool.xz-origin.xz-vec2(1.06,.32);
-    vec2 side=normalize(vec2(-path.y,path.x));
-    vec2 eddy=textureLod(noiseField,vec2(across*.008+origin.x,parcel*.039),1.).ba-.5;
-    vec2 gust=textureLod(noiseField,vec2(origin.z,parcel*.013),1.).ba-.5;
-    float spread=pool.y*(.61+.94*exp(-h*5.)+2.96*h*h);
-    vec2 drift=h*h*(vec2(1.06,.32)+4.61*gust+1.94*eddy);
-    vec2 offset=side*spread*(across+1.26*eddy.y)+eddy*pool.y*(.22+h);
-    offset+=normalize(path)*spread*(.43*sin(4.3*across+gust.x*2.4)+.64*eddy.x);
-    vec2 at=origin.xz+path*h+drift+offset;
-    return vec3(at.x,origin.y*(1.-h*h),at.y);
-}
-
 void main(){
-    float flight=sqrt(origin.y/4.905);
 #ifdef DROPS
-    float angle=position.x*(2.*PI);
-    vec2 dir=vec2(cos(angle),sin(angle));
+    float visible=sm(88.,63.,length(origin.xz-eye.xz))*sm(23.8,23.51,t);
+    if(visible<=0.){
+        gl_Position=vec4(2.,2.,2.,1.);
+        gl_PointSize=1.;
+        return;
+    }
+    float flight=sqrt(origin.y/4.905);
+    float a=2.*PI*position.x+origin.x;
+    vec2 dir=vec2(cos(a),sin(a));
     float r=seed.x;
-    float fade;
-    float size;
-    vec3 p;
-    vapor=0.;
-    stretch=vec2(0.);
-    if(position.z<.48){
-        float h=fract(position.y+swellTime/flight);
-        float across=dir.x*sqrt(seed.y);
-        p=cascade(h,h*flight-swellTime,across);
-        p.xz+=dir*h*h*seed.z*pool.y*3.4;
-        size=.015+.051*r;
-        fade=sm(.24,.67,h)*sm(1.,.91,h);
-        stretch=vec2(.29*dir.x,1.6*h);
+    float start=position.y+.14*origin.z;
+    float fade,size;
+    vec3 p,velocity;
+    float mist=0.;
+    if(position.z<.42){
+        float h=fract(start+swellTime/flight);
+        float spread=jetRadius(pool.y,h)*(.49+seed.y);
+        vec2 at=centerline(origin,pool,h)+dir*spread;
+        p=vec3(at.x,origin.y*(1.-h*h),at.y);
+        size=.005+.017*sq(r);
+        fade=sm(.18,.61,h)*sm(1.,.93,h);
+        vec2 drift=(pool.xz-origin.xz+wind*(2.*h-1.))/flight;
+        velocity=vec3(drift.x,-9.81*h*flight,drift.y);
     }else{
-        float age=fract(position.y+swellTime*(.44+.88*seed.z));
-        float speed=1.81+4.8*r;
-        float radius=pool.y*2.1*sqrt(seed.y)+age*(1.+2.*seed.x);
-        vec2 rest=pool.xz+dir*radius;
+        float life=.56+.82*seed.z;
+        float phase=fract(start+swellTime/life);
+        float age=phase*life;
+        vec2 current=(pool.xz-origin.xz+wind)/flight;
+        vec2 base=pool.xz+dir*(jetRadius(pool.y,1.)*.63*sqrt(seed.y));
+        vec2 eddy=textureLod(noiseField,base*.031+.049*(swellTime-age),.8).ba-.5;
+        vec2 drift=dir*(.74+2.47*r+eddy.x*3.11)+current*.42;
         vec3 dx,dz;
-        p=sea(rest,dx,dz);
-        p.y+=.21+age*(speed-4.905*age);
-        fade=sm(0.,.11,age)*sm(1.,.48,age);
-        size=.027+.059*r;
-        if(position.z>.74){
-            vapor=1.+r*83.;
-            p.x+=age*1.61;
-            size=.49+1.74*age+.61*r;
-            fade*=.018;
+        p=sea(base,dx,dz);
+        p.xz+=drift*age;
+        p.y+=.17+age*(4.905*(life-age)+2.63*eddy.y);
+        fade=sm(0.,.063,phase)*sm(1.,.54,phase);
+        size=.007+.021*sq(r);
+        velocity=vec3(drift.x,4.905*life-9.81*age+2.63*eddy.y,drift.y);
+        if(position.z>.79){
+            mist=1.+r*83.;
+            p.xz+=wind*age*age*(.86+seed.y);
+            p.y=mix(p.y,.24+.77*age,seed.y)+.7*age*seed.z;
+            size=.51+2.11*age+.8*r;
+            fade*=.031*sm(4.57,1.12,length(p.xz-pool.xz));
         }
     }
-    float d=length(p-eye);
-    vec4 clip=vp*vec4(p,1.);
-    float width=focal*size/max(1.,clip.w);
-    gl_Position=clip;
-    gl_PointSize=max(1.,width);
-    vec3 tint=irradiance(p,vec3(0,1,0)).rgb+vec3(.064,.079,.11)+warm*(.11+.27*sunlight(p));
-    light=vec4(air(tint,p,(p-eye)/d,d),fade*sat(width*width)*sm(23.8,23.51,t)*sm(1.,6.,d));
+    spray(p,velocity,size,fade*visible,mist);
 #else
-    float h=position.y*1.032;
-    float parcel=h*flight-swellTime;
-    q=cascade(h,parcel,position.x);
-    coord=vec3(position.x,parcel+origin.z,h);
+    source=origin;
+    impact=pool;
+    float h=uv.y*1.049;
+    float a=uv.x*2.*PI;
+    vec2 center=centerline(origin,pool,h);
+    vec2 at=center+jetRadius(pool.y,h)*vec2(cos(a),sin(a));
+    q=vec3(at.x,origin.y*(1.-h*h),at.y);
+    vec3 samplePoint=vec3(mix(center,at,.34),q.y).xzy;
+    vec3 radius=vec3(.31,.41+1.12*h,.15);
+    sunlightFraction=.4*sunlight(samplePoint);
+    sunlightFraction+=.21*(sunlight(samplePoint+.5*radius)+sunlight(samplePoint-.5*radius));
+    sunlightFraction+=.09*(sunlight(samplePoint+radius)+sunlight(samplePoint-radius));
     gl_Position=vp*vec4(q,1.);
 #endif
 }

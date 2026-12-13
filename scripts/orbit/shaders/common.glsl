@@ -6,7 +6,7 @@ uniform highp sampler2DShadow shadowDepth,animalDepth;
 uniform sampler2D noiseField,panorama,causticMap;
 uniform int mirrorPass;
 uniform highp sampler3D probes;
-uniform vec2 probeGrid,clipRange;
+uniform vec2 probeGrid,clipRange,wavePeriods;
 const float PI=3.141592653589793;
 const vec3 warm=vec3(1.0,.615,.28);
 const vec3 lightBlue=vec3(.27,.51,.64);
@@ -96,7 +96,7 @@ vec2 surfaceLight(vec3 p){
 }
 float caustic(vec3 p){
     vec2 plane=surfaceLight(p);
-    float focus=textureLod(causticMap,plane/14.+.5,1.24-.107*min(0.,p.y)).r;
+    float focus=textureLod(causticMap,plane/wavePeriods.x+.5,.65-.107*min(0.,p.y)).r;
     return focus*exp(.084*min(0.,p.y));
 }
 vec3 seaFog(vec3 c,vec3 ray,float d){
