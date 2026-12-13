@@ -625,7 +625,7 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     renderer.setRenderTarget(foam);
     renderer.render(bubbles, camera);
     // Prime the GPU pipelines and textures before starting the flight clock.
-    for (const seconds of [10, 24.75, 34.5, 59]) {
+    for (const seconds of [4, 11, 15.5, 26]) {
       signal.throwIfAborted();
       draw(192, 108, seconds, 0, 0, 1, false);
     }

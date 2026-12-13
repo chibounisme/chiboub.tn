@@ -26,6 +26,7 @@ export function mountOrbit() {
   let audible = false;
   let frame = 0;
   let previous = 0;
+  let presented = 0;
   let sample = 0;
   let frames = 0;
   let supersampling = 2;
@@ -71,6 +72,7 @@ export function mountOrbit() {
   function resume() {
     if (!world || document.hidden || !wanted) return;
     previous = sample = performance.now();
+    presented = clock.time();
     fast = frames = 0;
     clock.play(true);
     state('playing');
@@ -84,6 +86,12 @@ export function mountOrbit() {
     const elapsed = Math.max(0, now - previous);
     previous = now;
     const smoothing = 1 - Math.exp(-elapsed / 160);
+    // Follow the display cadence between audio blocks, resyncing immediately after a jump.
+    const next = presented + elapsed / 1000;
+    const drift = seconds - next;
+    presented = wanted && seconds < LENGTH && Math.abs(drift) < 0.04
+      ? Math.min(LENGTH, next + drift * smoothing)
+      : seconds;
     x += (targetX - x) * smoothing;
     y += (targetY - y) * smoothing;
     const width = root.clientWidth;
@@ -100,7 +108,7 @@ export function mountOrbit() {
       frames = 0;
       sample = now;
     }
-    if (width && height) world.draw(width, height, seconds, x, y, supersampling, reduced);
+    if (width && height) world.draw(width, height, presented, x, y, supersampling, reduced);
     if (wanted && seconds === LENGTH) {
       wanted = false;
       stop();

@@ -92,6 +92,7 @@ it('waits for a deliberate start even after resizing, a tab switch and GPU recov
   vi.stubGlobal('fetch', fetchAudio);
   const { root, canvas, button, tick, size, resize } = await setup({ start: false });
   expect(button('start').textContent).toBe('Play with sound');
+  expect(root.querySelector('#notice')?.textContent).toContain('0:30');
   expect(button('silent').hidden).toBe(false);
   tick(120);
   expect(world.draw).toHaveBeenCalledOnce();
@@ -125,11 +126,12 @@ it('holds the final frame until manual replay without reloading the world', asyn
   expect(button('fullscreen').hidden).toBe(true);
   expect(world.draw).toHaveBeenCalledWith(390, 844, 0, 0, 0, expect.any(Number), false);
   tick(10);
-  tick(24.2);
-  tick(17.8);
   tick(8);
-  tick(121.25);
-  expect(world.draw.mock.calls.map((call) => call[2])).toEqual([0, 10, 34.2, 52, 60, LENGTH]);
+  tick(11.99);
+  expect(root.dataset.state).toBe('playing');
+  tick(0.02);
+  tick(1);
+  expect(world.draw.mock.calls.map((call) => call[2])).toEqual([0, 10, 18, 29.99, 30]);
   expect(root.dataset.state).toBe('ended');
   expect(button('start').hidden).toBe(true);
   expect(button('play').ariaLabel).toBe('Replay');
@@ -287,8 +289,15 @@ it('joins the score after decoding, follows audio time and resumes in sync after
   await vi.advanceTimersByTimeAsync(0);
   expect(source.start).toHaveBeenCalledWith(0, 0);
   expect(root.dataset.state).toBe('playing');
-  audio.currentTime = 8;
-  tick(8);
+  audio.currentTime = 7;
+  tick(7);
+  // Web Audio advances in blocks of 128 samples at 48 kHz.
+  for (let frame = 1; frame <= 60; frame++) {
+    const previous = world.draw.mock.lastCall![2];
+    audio.currentTime = 7 + Math.floor(frame * 800 / 128) * 128 / 48000;
+    tick(1 / 60);
+    expect(world.draw.mock.lastCall![2] - previous).toBeCloseTo(1 / 60, 3);
+  }
   press('m');
   tick(0.5);
   audio.currentTime = 8.5;

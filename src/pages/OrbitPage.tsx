@@ -1,3 +1,5 @@
+import { LENGTH } from '../../scripts/orbit/motion.ts';
+
 interface OrbitProps {
   url: string;
   script: string;
@@ -29,7 +31,7 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
           <div id="curtain">
             <div id="caption">
               <h1>Reverse Tide</h1>
-              <p id="notice">1:09 · Contains motion and lightning</p>
+              <p id="notice">{`0:${LENGTH} · Contains motion and lightning`}</p>
               <div id="choices">
                 <p id="status" role="status">Loading the scene</p>
                 <span id="download" aria-hidden="true" />

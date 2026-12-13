@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { Matrix4, PerspectiveCamera, Vector2, Vector3 } from 'three';
+import { MathUtils, Matrix4, PerspectiveCamera, Vector2, Vector3 } from 'three';
 import { aim, breachOffset, sprayTime, waveTime, worldTime } from '../scripts/orbit/flight.ts';
 import { eclipseAmount, LENGTH, orbitTime, resolution } from '../scripts/orbit/motion.ts';
 
@@ -9,32 +9,65 @@ const sizes = [
   [768, 1024], [1024, 768], [1366, 768], [1920, 1080], [3440, 1440],
 ] as const;
 
-test('the flight advances continuously through the score cues', () => {
+test('the 30-second flight advances continuously through the score cues', () => {
+  assert.equal(LENGTH, 30);
   let previous = -1;
   for (let frame = 0; frame <= LENGTH * 60; frame++) {
     const seconds = frame / 60;
     const current = worldTime(seconds);
     assert.ok(current > previous);
     if (frame) {
-      assert.ok(current - previous < 1.1 / 60);
+      assert.ok(current - previous < 1.5 / 60);
       const elapsed = sprayTime(current) - sprayTime(previous);
-      assert.ok(elapsed > 0 && elapsed < 1 / 60);
-      assert.ok(Math.abs(waveTime(seconds) - waveTime(seconds - 1 / 60) - 0.225 / 60) < 1e-10);
+      assert.ok(elapsed > 0 && elapsed < 1.4 / 60);
+      assert.ok(Math.abs(waveTime(seconds) - waveTime(seconds - 1 / 60) - 0.475 / 60) < 1e-10);
     }
     previous = current;
   }
   for (const [second, cue] of [
-    [0, 0], [18, 5.88], [22.5, 8.2], [28.5, 10.85], [33.35, 12.6], [39, 17.27],
-    [42.05, 18.92], [44.74, 21.15], [51.6, 23.8], [LENGTH, 30],
+    [0, 0], [7.85, 5.88], [9.9, 8.2], [11, 9.34], [12.7, 10.85], [14.6, 12.6], [18, 17.27],
+    [19.6, 18.92], [20.85, 20.23], [21.6, 21.15], [23.72, 23.8], [LENGTH, 30],
   ] as const) {
     assert.ok(Math.abs(worldTime(second) - cue) < 0.00001);
+  }
+  assert.equal(waveTime(11), 15.31875);
+});
+
+test('the camera turns and changes focal length gradually at 60 Hz', () => {
+  const camera = new PerspectiveCamera();
+  const head = new Matrix4().makeTranslation(1, 5, 0);
+  const look = new Vector2();
+  for (const aspect of [16 / 9, 390 / 844]) {
+    aim(camera, 0, aspect, head, look);
+    const last = camera.quaternion.clone();
+    for (let frame = 1; frame <= LENGTH * 60; frame++) {
+      const fov = camera.fov;
+      aim(camera, worldTime(frame / 60), aspect, head, look);
+      assert.ok(MathUtils.radToDeg(last.angleTo(camera.quaternion)) < 0.75);
+      assert.ok(Math.abs(camera.fov - fov) < 0.5);
+      last.copy(camera.quaternion);
+    }
+  }
+});
+
+test('steering changes the view without moving the waterline cue', () => {
+  const camera = new PerspectiveCamera();
+  const head = new Matrix4();
+  for (const aspect of [16 / 9, 390 / 844]) {
+    const t = worldTime(23.72);
+    aim(camera, t, aspect, head, new Vector2());
+    const position = camera.position.clone();
+    const direction = camera.quaternion.clone();
+    aim(camera, t, aspect, head, new Vector2(1, -1));
+    assert.ok(camera.position.equals(position));
+    assert.ok(camera.quaternion.angleTo(direction) > 0);
   }
 });
 
 test('the airborne whale follows gravity in the same time frame as the spray', () => {
   const root = new Vector3(0.82, 7.7, -0.5);
   const offset = new Vector3();
-  const apex = sprayTime(worldTime(39));
+  const apex = sprayTime(worldTime(18));
   for (let t = 13.9; t < 20.4; t += 0.01) {
     breachOffset(t, root, offset);
     const time = sprayTime(t) - apex;
@@ -45,6 +78,19 @@ test('the airborne whale follows gravity in the same time frame as the spray', (
     breachOffset(t, root, offset);
     assert.equal(offset.length(), 0);
   }
+});
+
+test('the eclipse starts and stops smoothly', () => {
+  let previousSpeed = 0;
+  for (let frame = 1; frame <= 2 * 60; frame++) {
+    const seconds = frame / 60;
+    const crossing = orbitTime(seconds);
+    const speed = (crossing - orbitTime((frame - 1) / 60)) * 60;
+    assert.ok(speed > 0 && Math.abs(speed - previousSpeed) < 0.06);
+    assert.ok(Math.abs(orbitTime(LENGTH - seconds) + crossing) < 1e-12);
+    previousSpeed = speed;
+  }
+  assert.equal(orbitTime(2), 2 * 1.56);
 });
 
 test('arrival and departure share the eclipse and its direction of travel', () => {
@@ -59,9 +105,9 @@ test('arrival and departure share the eclipse and its direction of travel', () =
   for (let frame = 1; frame <= LENGTH * 60; frame++) {
     const seconds = frame / 60;
     const amount = eclipseAmount(orbitTime(seconds));
-    if (seconds >= 5.1 && seconds <= LENGTH - 5.3) assert.equal(amount, 0);
+    if (seconds >= 2.77 && seconds <= LENGTH - 2.92) assert.equal(amount, 0);
     assert.ok(seconds < LENGTH / 2 ? amount <= last : amount >= last);
-    assert.ok(Math.abs(amount - last) < 0.011);
+    assert.ok(Math.abs(amount - last) < 0.016);
     last = amount;
   }
 });
@@ -92,10 +138,10 @@ test('reframing keeps the arch, ring, eye and breach in view across orientations
   for (const [width, height] of sizes) {
     for (const look of [new Vector2(), new Vector2(1, -1), new Vector2(-1, 1)]) {
       for (const [seconds, focus] of [
-        [7.65, new Vector3(0, 7, 180)],
-        [16.6, new Vector3(17, 26.8, 82)],
-        [39, new Vector3(3.799, 0.276, 1.29).applyMatrix4(head)],
-        [42.05, new Vector3(3, 4, 0)],
+        [3.5, new Vector3(0, 7, 180)],
+        [7.35, new Vector3(17, 26.8, 82)],
+        [18, new Vector3(3.799, 0.276, 1.29).applyMatrix4(head)],
+        [19.6, new Vector3(3, 4, 0)],
       ] as const) {
         aim(camera, worldTime(seconds), width / height, head, look);
         const center = focus.project(camera);
