@@ -16,7 +16,7 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
         <meta name="color-scheme" content="dark" />
         <meta name="robots" content="noindex,nofollow" />
         <title>Reverse Tide</title>
-        <meta name="description" content="Fly from an eclipse through island towers and dive alongside a humpback whale." />
+        <meta name="description" content="Glide over the sea at dawn, fly through island towers and dive alongside a humpback whale." />
         <link rel="canonical" href={url} />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="stylesheet" href={css} />
@@ -26,7 +26,7 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
         <main id="orbit" data-state="loading" aria-label="Reverse Tide">
           <canvas
             role="img"
-            aria-label="A flight from an eclipse through sea cliffs and underwater with a humpback whale. Drag to look around. Space pauses or resumes. M toggles sound. Tap to replay after the flight ends."
+            aria-label="A flight over the sea at dawn, through cliffs and underwater with a humpback whale. Drag to look around. Space pauses or resumes. M toggles sound. Tap to replay after the flight ends."
           />
           <div id="curtain">
             <div id="caption">

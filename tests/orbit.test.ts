@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { MathUtils, Matrix4, PerspectiveCamera, Vector2, Vector3 } from 'three';
-import { aim, breachOffset, sprayTime, waveTime, worldTime } from '../scripts/orbit/flight.ts';
+import { aim, breachOffset, guide, sprayTime, waveTime, worldTime } from '../scripts/orbit/flight.ts';
 import { eclipseAmount, LENGTH, orbitTime, resolution } from '../scripts/orbit/motion.ts';
 
 const sizes = [
@@ -50,6 +50,47 @@ test('the camera turns and changes focal length gradually at 60 Hz', () => {
   }
 });
 
+test('the opening accelerates from rest and reaches the arch on cue', () => {
+  const camera = new PerspectiveCamera();
+  const head = new Matrix4();
+  const look = new Vector2();
+  aim(camera, 0, 16 / 9, head, look);
+  const start = camera.position.clone();
+  const previous = start.clone();
+  let speed = 0;
+  for (let frame = 1; frame <= 4 * 60; frame++) {
+    aim(camera, worldTime(frame / 60), 16 / 9, head, look);
+    const next = camera.position.distanceTo(previous) * 60;
+    assert.ok(Math.abs(next - speed) < 0.32);
+    if (frame === 60) assert.ok(camera.position.distanceTo(start) < 1);
+    if (frame === 120) assert.ok(camera.position.distanceTo(start) < 10);
+    previous.copy(camera.position);
+    speed = next;
+  }
+  aim(camera, worldTime(4.12), 16 / 9, head, look);
+  assert.ok(Math.abs(camera.position.z - 180) < 0.5);
+});
+
+test('the floating light rises from the water and glides to the dial', () => {
+  const camera = new PerspectiveCamera();
+  const head = new Matrix4();
+  const look = new Vector2();
+  const light = new Vector3();
+  assert.ok(guide(worldTime(2), light).y < 1);
+  for (const aspect of [16 / 9, 390 / 844]) {
+    let previous: Vector2 | undefined;
+    for (let frame = 2 * 60; frame <= 7.35 * 60; frame++) {
+      const t = worldTime(frame / 60);
+      aim(camera, t, aspect, head, look);
+      guide(t, light).project(camera);
+      const point = new Vector2(light.x * aspect, light.y).multiplyScalar(0.5 / Math.min(1, aspect));
+      if (previous) assert.ok(point.distanceTo(previous) < 0.8 / 60);
+      assert.ok(Math.abs(light.x) < 1 && Math.abs(light.y) < 1 && light.z < 1);
+      previous = point;
+    }
+  }
+});
+
 test('steering changes the view without moving the waterline cue', () => {
   const camera = new PerspectiveCamera();
   const head = new Matrix4();
@@ -80,34 +121,26 @@ test('the airborne whale follows gravity in the same time frame as the spray', (
   }
 });
 
-test('the eclipse starts and stops smoothly', () => {
+test('the closing eclipse eases to a stop', () => {
   let previousSpeed = 0;
   for (let frame = 1; frame <= 2 * 60; frame++) {
-    const seconds = frame / 60;
+    const seconds = LENGTH - frame / 60;
     const crossing = orbitTime(seconds);
-    const speed = (crossing - orbitTime((frame - 1) / 60)) * 60;
+    const speed = (orbitTime(seconds + 1 / 60) - crossing) * 60;
     assert.ok(speed > 0 && Math.abs(speed - previousSpeed) < 0.06);
-    assert.ok(Math.abs(orbitTime(LENGTH - seconds) + crossing) < 1e-12);
     previousSpeed = speed;
   }
-  assert.equal(orbitTime(2), 2 * 1.56);
+  assert.equal(orbitTime(LENGTH), 0);
 });
 
-test('arrival and departure share the eclipse and its direction of travel', () => {
-  assert.equal(orbitTime(0), orbitTime(LENGTH));
-  assert.equal(eclipseAmount(orbitTime(0)), 1);
-  for (const step of [1 / 120, 1 / 24, 1]) {
-    assert.ok(Math.abs(orbitTime(LENGTH - step) + orbitTime(step)) < 1e-12);
-    assert.equal(eclipseAmount(orbitTime(LENGTH - step)), 1);
-    assert.equal(eclipseAmount(orbitTime(step)), 1);
-  }
-  let last = 1;
-  for (let frame = 1; frame <= LENGTH * 60; frame++) {
+test('only the final underwater shot dissolves into the eclipse', () => {
+  let last = 0;
+  for (let frame = 0; frame <= LENGTH * 60; frame++) {
     const seconds = frame / 60;
     const amount = eclipseAmount(orbitTime(seconds));
-    if (seconds >= 2.77 && seconds <= LENGTH - 2.92) assert.equal(amount, 0);
-    assert.ok(seconds < LENGTH / 2 ? amount <= last : amount >= last);
-    assert.ok(Math.abs(amount - last) < 0.016);
+    if (seconds <= LENGTH - 2.92) assert.equal(amount, 0);
+    if (seconds >= LENGTH - 1.16) assert.equal(amount, 1);
+    assert.ok(amount >= last && amount - last < 0.016);
     last = amount;
   }
 });

@@ -21,7 +21,7 @@ html, body {
   height: 100dvh;
   overflow: hidden;
   isolation: isolate;
-  background: #030712 url('./media/eclipse.webp') center / auto min(100vw, 100dvh) no-repeat;
+  background: #030712 url('./media/coast.webp') center / cover no-repeat;
   user-select: none;
   -webkit-user-select: none;
   touch-action: pinch-zoom;
@@ -45,7 +45,7 @@ canvas, #curtain {
   padding: max(18px, env(safe-area-inset-top)) max(6vw, env(safe-area-inset-right))
     max(8dvh, env(safe-area-inset-bottom)) max(6vw, env(safe-area-inset-left));
   background: linear-gradient(0deg, #02050be6, #02050b4d 28%, transparent 52%);
-  transition: opacity 520ms ease, visibility 520ms;
+  transition: opacity 320ms ease, visibility 320ms;
 }
 
 :is([data-state="playing"], [data-state="paused"], [data-state="ended"]) #curtain {
@@ -61,17 +61,16 @@ canvas, #curtain {
 
 @media (orientation: portrait) {
   #orbit {
-    background-image: url('./media/eclipse-portrait.webp');
-    background-size: min(100vw, 100dvh) auto;
+    background-image: url('./media/coast-portrait.webp');
   }
 }
 
-:is([data-state="loading"], [data-state="error"]) canvas {
+:is([data-state="loading"], [data-state="error"], [data-state="ready"], [data-state="starting"]) canvas {
   opacity: 0;
 }
 
 canvas {
-  transition: opacity 650ms ease;
+  transition: opacity 320ms ease;
 }
 
 #caption {

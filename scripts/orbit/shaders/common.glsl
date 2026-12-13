@@ -52,7 +52,7 @@ vec4 irradiance(vec3 p,vec3 n){
 }
 float viewDepth(float z){return clipRange.x/(1.-z+z*clipRange.y);}
 float depthKey(float z){return log2(1.+viewDepth(z))/13.;}
-float guideLight(){return sm(5.52,5.17,t);}
+float guideLight(){return sq(sm(1.02,1.63,t))*sm(5.52,5.17,t);}
 float ggx(float nv, float nl, float nh, float rough) {
     float a2 = sq(sq(rough));
     float nd = nh*nh*(a2-1.)+1.;
@@ -73,7 +73,8 @@ vec3 horizonLight(float mu){
     return dusk*(1.-.31*storm)+lightBlue*flash*.17;
 }
 vec3 air(vec3 c,vec3 pos,vec3 rd,float distanceToEye){
-    float insc=1.-exp(-distanceToEye*(.0023+.0034*exp(-.098*max(0.,pos.y))));
+    float dawn=sm(2.79,.36,t);
+    float insc=1.-exp(-distanceToEye*(.0023+(.0034+.007*dawn)*exp(-.098*max(0.,pos.y))));
     float sun=sat(dot(lightDir,rd));
     vec3 airColor=mix(vec3(.064,.121,.184),vec3(.165,.174,.184),pow(sun,7.));
     airColor+=vec3(.22,.125,.069)*pow(sun,48.);

@@ -43,14 +43,13 @@ vec3 planetaryRings(vec3 col,vec3 ray,vec3 center,vec3 sun,float hit,float secon
 }
 
 vec3 orbitLight(vec2 p, float s, out vec2 focus, out float altitude){
-    float plunge=sm(.35,3.36,s);
-    vec2 sunPos=mix(vec2(.143+.019*s,.185),vec2(.057,.088),plunge);
-    sunPos=mix(sunPos,anchor.xy,sm(1.83,2.28,s));
+    vec2 sunPos=vec2(.143+.019*s,.185);
     vec3 sun=normalize(vec3(sunPos,-1.04));
-    float distanceToCenter=1.041+3.28*exp(-.23*s-.026*sq(sq(max(s,0.))));
-    float height=.034*tanh(1.14*s)+.045*plunge;
+    float distanceToCenter=1.041+3.28*exp(-.23*s);
+    float height=.034*tanh(1.14*s);
     float angle=asin(1./distanceToCenter)+height;
-    vec3 tilt=vec3(cos(.72+.82*plunge+.046*s),sin(.72+.82*plunge+.046*s),0.);
+    float roll=.72+.046*s;
+    vec3 tilt=vec3(cos(roll),sin(roll),0.);
     vec3 tangent=normalize(tilt-sun*dot(sun,tilt));
     vec3 center=distanceToCenter*(sun*cos(angle)-tangent*sin(angle));
     focus=sunPos;
@@ -68,7 +67,7 @@ vec3 orbitLight(vec2 p, float s, out vec2 focus, out float altitude){
     float edge=radius-1.;
     altitude=edge;
     float pixel=max(fwidth(radius),.00003);
-    vec2 sky=p*.89+vec2(.022,-.011)*s-.19*plunge;
+    vec2 sky=p*.89+vec2(.022,-.011)*s;
     vec2 milky=vec2(dot(sky,vec2(.32,-.27)),dot(sky,vec2(.29,.54)));
     vec3 nebula=textureLod(galaxy,vec2(.742,.588)+milky,0.).rgb;
     vec3 space=vec3(.00064,.0017,.004)+nebula*nebula*vec3(.103,.154,.224);

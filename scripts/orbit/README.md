@@ -2,15 +2,15 @@
 
 The unlisted `/orbit/` page is a 30-second flight rendered in WebGL 2. Choose **Play with sound** or **Play muted** after the scene loads. Move the mouse or drag to look around. Space pauses or resumes, M toggles sound and F toggles fullscreen when available. The final eclipse holds for replay. The flight includes motion and lightning. Reduced motion disables the eclipse zoom, pointer steering, lightning and camera blur.
 
-The [player](./main.ts) shows the opening frame while Three.js downloads the scene, decodes the meshes and prepares the GPU. The [clock](./clock.ts) starts only after a choice. With sound enabled, Web Audio drives playback. Hiding the tab pauses the scene and score together.
+The [player](./main.ts) shows a still of the coast while Three.js downloads the scene, decodes the meshes and prepares the GPU. The [clock](./clock.ts) starts only after a choice. With sound enabled, Web Audio drives playback. Hiding the tab pauses the scene and score together.
 
 ## Timing
 
-The [camera](./flight.ts) interpolates position, target, bank and lens angle with cubic splines. The whale follows a ballistic arc. As time slows near the apex, the camera follows the eye without copying the head's rotation. The ocean swell runs at a steady rate. The [eclipse](./motion.ts) eases out of and back into the same still frame.
+The [camera](./flight.ts) starts at rest above the water and eases up to flight speed before the arch. Its position, target, bank and lens angle follow cubic splines. The whale follows a ballistic arc. As time slows near the apex, the camera follows the eye without copying the head's rotation. The ocean swell runs at a steady rate. The closing [eclipse](./motion.ts) eases to a stop.
 
 | Time | Action and sound |
 | --- | --- |
-| 0–7.85 s | The coast appears at 1.27 s. The camera clears the arch at 4.12 s and passes through the illuminated dial at 7.85 s. |
+| 0–7.85 s | The coast fades in from black over 1.6 s. A light rises from the water. The camera clears the arch at 4.12 s and passes through the illuminated dial at 7.85 s. |
 | 7.85–14.6 s | Lightning at 9.9 s precedes the breaking wave at 11 s. The whale appears below the foam at 12.7 s. |
 | 14.6–19.52 s | The whale breaches, blinks at 17.73 s and opens its eye at 18 s. |
 | 19.52–23.72 s | The fin touches down at 19.52 s. Lightning follows at 19.6 s, the body lands at 20.71 s and the tail hits at 20.99 s. |

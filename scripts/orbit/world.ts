@@ -10,7 +10,7 @@ import {
   droplets, flock, grid, instances, islands, jellyfish, landmarks, noiseTextures, placement, school, seaGrid, sun, trail,
   windSpectrum,
 } from './geometry.ts';
-import { eclipseAmount, orbitTime, resolution } from './motion.ts';
+import { ease, eclipseAmount, orbitTime, resolution } from './motion.ts';
 import common from './shaders/common.glsl?raw';
 import screenVertex from './shaders/screen.vert?raw';
 import skyFragment from './shaders/sky.frag?raw';
@@ -250,7 +250,7 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     sceneDepth: { value: frame.depthTexture }, scattering: { value: mist.texture },
     history: { value: history.texture }, historyWeight: { value: 0 }, reproject: { value: new THREE.Matrix4() },
     clipRange: { value: new THREE.Vector2(camera.near, camera.near / camera.far) },
-    shutterVP: { value: new THREE.Matrix4() }, paperWhite: { value: 1 },
+    shutterVP: { value: new THREE.Matrix4() }, paperWhite: { value: 1 }, fadeIn: { value: 0 },
     viewSize: { value: new THREE.Vector2() }, crossing: { value: 0 }, eclipse: { value: 0 }, reduced: { value: false },
   };
 
@@ -512,6 +512,7 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
       for (const target of [mist, history, mirror, transmission]) target.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
     }
     const crossing = orbitTime(seconds);
+    uniforms.fadeIn.value = ease(0.18, 1.6, seconds);
     uniforms.crossing.value = crossing;
     uniforms.eclipse.value = eclipseAmount(crossing);
     uniforms.viewSize.value.set(w, h);
@@ -523,6 +524,8 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
 
   function present() {
     uniforms.paperWhite.value = display?.white ?? 1;
+    // Keep the eclipse aligned with the resolved scene, free of subpixel jitter.
+    if (uniforms.eclipse.value > 0) uniforms.vp.value.copy(previousVP);
     renderer.setRenderTarget(developed);
     renderer.render(lens, camera);
     renderer.setRenderTarget(null);
@@ -531,8 +534,8 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
   }
 
   function renderFlight(aspect: number, seconds: number, x: number, y: number, h: number, reduced: boolean, resized: boolean) {
-    look.set(x, y);
     const t = worldTime(seconds);
+    look.set(x, y).multiplyScalar(ease(0, 1.65, t));
     uniforms.swellTime.value = waveTime(seconds);
     const delta = seconds - lastFrame;
     const elapsed = !resized && delta > 0 && delta < 0.1 ? delta : 0;
