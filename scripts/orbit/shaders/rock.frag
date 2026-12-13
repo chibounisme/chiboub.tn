@@ -1,19 +1,10 @@
-uniform sampler2D diffuseMap,normalMap,strata,fissures;
+uniform sampler2D strata,fissures,weatherMap;
+in vec4 bounce;
 uniform bool scanned;
 uniform vec3 guide;
 in vec2 tc;
 in vec3 point,face;
 out vec4 frag;
-
-vec3 normalBasis(vec3 n,vec3 pos,vec2 st,vec3 normal){
-    vec3 t=dFdx(pos),b=dFdy(pos);
-    vec2 u=dFdx(st),v=dFdy(st);
-    vec3 t1=cross(b,n),t2=cross(n,t);
-    vec3 T=t1*u.x+t2*v.x;
-    vec3 B=t1*u.y+t2*v.y;
-    float k=inversesqrt(max(max(dot(T,T),dot(B,B)),1.e-15));
-    return normalize(mat3(T*k,B*k,n)*normal);
-}
 
 void main(){
     if(mirrorPass!=0 && point.y<0.)discard;
@@ -37,11 +28,14 @@ void main(){
     vec2 xy=texture(fissures,p.xy).xy-.5;
     vec3 relief=weight.x*vec3(0.,-yz.y,yz.x)+weight.y*vec3(xz.x,0.,xz.y)+weight.z*vec3(xy.x,-xy.y,0.);
     vec3 albedo,base=n;
+    vec2 minerals;
     if(scanned){
+        minerals=texture(weatherMap,tc).rg;
         albedo=texture(diffuseMap,tc).rgb;
         base=mix(n,normalBasis(n,point,tc,texture(normalMap,tc).rgb*2.-1.),.78);
     }else{
         vec2 bed=vec2(st.x*.043,p.y*.39)+.64*fold+.095*wind;
+        minerals=texture(weatherMap,bed).rg;
         vec3 band=texture(strata,bed).rgb;
         albedo=(.066+.44*band+.37*lum(stone))*vec3(1.03,.94,.81);
     }
@@ -57,20 +51,22 @@ void main(){
     vec3 rock=mix(mineral,moss,lichen)*mix(1.,.43,damp);
 
     float diffuse=sat(dot(N,lightDir));
-    float direct=sunlight(point+n*.095)*sm(-.16,.08,dot(n,lightDir));
-    float hemi=.59+.41*N.y;
-    vec3 sky=mix(vec3(.063,.129,.16),vec3(.47,.63,.86),hemi*hemi);
-    float cavity=(.51+.49*seam)*(.71+.29*sm(-.2,5.,point.y));
+    float direct=softSun(point+n*.095)*sm(-.16,.08,dot(n,lightDir));
+    vec3 sky=bounce.rgb+vec3(.014,.021,.028);
+    float cavity=(.26+.74*minerals.r)*(.71+.29*seam)*(.71+.29*sm(-.2,5.,point.y));
     vec3 col=rock*(sky*cavity*(1.+flash*2.)+warm*diffuse*direct*2.93);
     vec3 r=reflect(-V,N);
     float fresnel=.034+.44*pow(1.-sat(dot(N,V)),5.);
-    vec3 reflected=skyLight(r,3.8)*sm(-.13,.54,r.y);
-    reflected+=warm*direct*pow(sat(dot(r,lightDir)),95.)*2.3;
+    float rough=mix(.24+.61*minerals.g,.17+.12*minerals.g,damp*(.47+.53*seam))+.12*lichen;
+    vec3 reflected=skyLight(r,rough*6.)*sm(-.13,.54,r.y)*bounce.a;
+    float nh=sat(dot(N,normalize(V+lightDir)));
+    float lobe=ggx(max(.02,dot(N,V)),diffuse,nh,rough);
+    reflected+=warm*direct*min(9.,2.93*lobe*diffuse);
     float visible=sm(-.07,.47,dot(r,n))*sm(-.15,.27,dot(N,V));
     col+=reflected*fresnel*(.17+.61*damp)*(1.-lichen)*visible;
-    if(t<5.39){
+    if(guideLight()>0.){
         vec3 lamp=guide-point;
-        col+=warm*rock*sat(dot(N,normalize(lamp)))*13./(1.+dot(lamp,lamp));
+        col+=warm*guideLight()*rock*sat(dot(N,normalize(lamp)))*13./(1.+dot(lamp,lamp));
     }
     float sub=sm(1.7,.58,eye.y)*sm(.74,.08,point.y)*sm(23.37,23.66,t);
     frag=vec4(mix(air(col,point,-V,d),seaFog(col,-V,d),sub),1.);

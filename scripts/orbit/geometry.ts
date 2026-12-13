@@ -1,12 +1,37 @@
 import * as THREE from 'three';
 import { guide } from './flight.ts';
 
+export const islands = ['Basalt', 'Spire', 'Reef', 'Island', 'Stack'];
+export const landmarks = ['Arch', 'Palace', 'Citadel', 'Beacon'] as const;
+export const sun = new THREE.Vector3(0.224, 0.115, -1).normalize();
+export const grid = { width: 64, height: 32, depth: 176, pitch: 2, centerZ: 128 };
+
+export function placement(row: number[]) {
+  const transform = new THREE.Object3D();
+  transform.position.fromArray(row);
+  transform.scale.fromArray(row, 3);
+  transform.rotation.set(row[7]! * Math.PI / 180, row[6]! * Math.PI / 180, row[8]! * Math.PI / 180, 'YXZ');
+  transform.updateMatrix();
+  return transform.matrix;
+}
+
 function randomSequence() {
   let seed = 5162;
   return () => {
     seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
     return seed / 4294967296;
   };
+}
+
+export function windSpectrum() {
+  const random = randomSequence();
+  return Array.from({ length: 64 }, (_, i) => {
+    const cycles = 7 * 14 ** ((i + random()) / 64);
+    const angle = 0.38 + (random() + random() - 1) * 2.25;
+    const x = Math.round(cycles * Math.sin(angle));
+    const z = Math.round(cycles * Math.cos(angle));
+    return new THREE.Vector4(x, z, 2 * Math.PI * random(), 0.024 / cycles ** 0.12);
+  });
 }
 
 export function noiseTextures() {
@@ -66,8 +91,9 @@ export function jellyfish(swarm: number[][]) {
   const points = [];
   const indices = [];
   for (let k = 28; k >= 0; k--) {
-    const cols = k ? 2 : 49;
-    const rows = k ? 16 : 19;
+    const strands = k > 24 ? 10 : 2;
+    const cols = k === 0 ? 97 : strands;
+    const rows = k === 0 ? 31 : 41;
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         const i = points.length / 3;

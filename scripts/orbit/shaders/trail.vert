@@ -37,7 +37,7 @@ void main() {
     gl_Position=clip;
     float radius=size*focal/clip.w;
     float blur=sm(7.,1.,clip.w)*(core?0.:1.);
-    gl_PointSize=clamp(radius+blur*23.,2.,175.);
-    hue*=sm(5.52,5.17,t)*sm(.7,3.9,clip.w)*min(1.,radius*.44);
+    gl_PointSize=max(2.,radius+blur*.021*focal);
+    hue*=guideLight()*sm(.7,3.9,clip.w)*min(1.,radius*.44);
     light=vec4(hue,core?1.:-blur);
 }

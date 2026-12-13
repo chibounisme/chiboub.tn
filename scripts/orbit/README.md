@@ -1,34 +1,60 @@
 # Reverse Tide
 
-The unlisted `/orbit/` page opens a one-minute, real-time 3D flight. Move the mouse or drag to look around. Tap the scene for sound. Space pauses or resumes, M toggles sound and F toggles fullscreen on supported devices. The flight contains sustained motion and brief lightning. Reduced motion disables the opening zoom, pointer movement and lightning.
+The unlisted `/orbit/` page is a 69-second flight rendered in WebGL 2. Choose **Play with sound** or **Play muted** after the scene loads. Move the mouse or drag to look around. Space pauses or resumes, M toggles sound and F toggles fullscreen when available. The final eclipse holds for replay. The flight includes motion and lightning. Reduced motion disables the eclipse zoom, pointer steering, lightning and camera blur.
 
-At 60 seconds the eclipse holds until you press Replay or Space, or tap the scene. The last jellyfish leads into the same planet and ring shadows as the opening frame. The camera continues in the same direction on replay.
+The [player](./main.ts) shows the opening frame while Three.js downloads the scene, decodes the meshes and prepares the GPU. The [clock](./clock.ts) starts only after a choice. With sound enabled, Web Audio drives playback. Hiding the tab pauses the scene and score together.
 
-The page needs WebGL 2. Three.js loads the meshes, textures and whale rig from `media/archipelago.glb`. The eclipse stays visible while the GPU prepares the surface, breach and underwater passes. The camera adapts to the available viewport, including orientation changes while paused.
+## Timing
 
-The flight starts muted. When enabled, `media/tide.mp3` joins at the current position and the audio clock drives the camera, skeletal animation, ocean and particles. Hiding the tab pauses the flight and score together.
+The [camera](./flight.ts) interpolates position, target, bank and lens angle with cubic splines. The whale follows a ballistic arc through the airborne part of its jump. A time curve stretches the apex for the eye close-up. The ocean swell runs on a separate, steady time scale.
 
-## Rendering
+| Time | Action and sound |
+| --- | --- |
+| 0–18 s | The eclipse gives way to the arch. Gulls cross the flight path and the dial sounds as its lamps come on. |
+| 18–33 s | Lightning at 22.5 s precedes thunder. The camera skims the curl, then climbs above the foam to reveal the whale. |
+| 33–45 s | The breach leads into the eye at 39 s. The fin hits first, followed by the body, head and tail. |
+| 45–69 s | The surface mix recedes on the dive at 51.6 s. The camera follows the whale and jellyfish back to the eclipse. |
 
-The [eclipse shader](./shaders/eclipse.glsl) traces rays through the rings and atmosphere. On descent the sun lines up with a moving light above the water. A single shadow map of the islands and towers also lights the [mist](./shaders/mist.frag), sampled at a quarter of the canvas width and height.
+The stereo mix in `media/tide.mp3` contains 3,312,000 samples per channel at 48 kHz. It measures −17.1 LUFS integrated with a −1.7 dBTP peak. Sound loads on demand. The silent path uses the same timeline.
 
-Nine [Gerstner waves](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models) move the ocean mesh. The shader places [whitecaps](https://liris.cnrs.fr/Documents/Liris-5812.pdf) where the waves compress the surface. Spray follows the breaking crests and the whale’s moving fins. The [Fresnel equations](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission) determine how much light reflects at the surface. From below, refraction confines the view of the sky to [Snell’s window](https://pmc.ncbi.nlm.nih.gov/articles/PMC3049010/).
+## Global illumination
+
+The [C++17 baker](./bake.cpp) traces 1,024 cosine-weighted paths per receiver with up to five diffuse bounces. It uses the island placements, architecture, sun visibility, emissive windows and sky panorama. At sea level, Fresnel reflectance divides incoming light between a subsurface contribution and a reflected ray that can reach the islands or sky. The moving dial and animals sample directional probes. [Research and design notes](./photorealism-plan.md) explain the reference and the changes for an outdoor scene.
+
+Run `node scripts/orbit/bake.ts` from the repository root with the project Node version and a C++17 compiler after changing the static geometry, instance order, material IDs, sun, sky or probe grid. The script builds a temporary executable and writes `media/irradiance.bin`. Commit the bake with the matching model. The site build uses that file directly.
+
+- [Scene extraction](./bake.ts) supplies 1,465,249 triangles. The 256 × 128 RGB8 input in `sky.rgb` is a reduced copy of the model’s sky. Both shaders and baker decode each normalized channel as `12 × c⁴`.
+- The first 1,094,513 records follow landmark vertices, then island vertices in instance order. A 64 × 32 × 176 grid at 2 m spacing follows, with six directional lobes per cell. Within each Z slice the faces run +X, −X, +Y, −Y, +Z, −Z with X changing fastest.
+- Each RGBA8 record stores square-root-encoded indirect RGB and openness. The full bake is 13,028,804 bytes. Keep the [geometry order](./geometry.ts) and [probe lookup](./shaders/common.glsl) in sync.
+
+## Live rendering
+
+[Three.js](./world.ts) loads the rig and surface maps from `media/archipelago.glb` using [Meshoptimizer](https://github.com/zeux/meshoptimizer/blob/master/js/README.md#decoder). The humpback and cliff faces use 4K color and normal maps. GLSL combines baked light with GGX highlights, a cached sun shadow, the moving whale shadow and planar reflections. A [48-step volume pass](./shaders/mist.frag) integrates light shafts to the depth of the nearest surface. Underwater light follows the refracted sun and an animated caustics map. A 16-sample [ambient obscurance](https://research.nvidia.com/publication/2012-06_scalable-ambient-obscurance) estimate shares the volume pass’s depth history.
+
+Nine [Gerstner waves](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models) displace the mesh. Another 64 wind waves supply fine slopes and variance for filtered highlights. The [breaking wave](./shaders/surge.glsl) folds a strip of the surface into a falling lip. Spray follows the crest. Overlapping impulses at the whale’s contact points drive the landing foam. [Fresnel reflectance](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission) and refraction govern the view above and below the waterline.
+
+The renderer uses the highest MSAA count shared by the color and depth buffers. [Temporal accumulation](./shaders/resolve.frag) reprojects jittered frames, rejects depth changes and clips stale colors to a local range. The [lens](./shaders/lens.frag) adapts exposure, adds bloom and tone maps the image. FXAA also covers highlights and the eclipse.
+
+WebGL 2 renders in RGBA16F when available and falls back to RGBA8. On compatible HDR displays, [WebGPU](./display.ts) presents an [extended-range canvas](https://developer.mozilla.org/en-US/docs/Web/API/GPUCanvasContext/configure). Device loss or a change in display range restores sRGB output.
+
+Orbit has no page or asset size budget. The scene and light data total 85.9 MB before transfer compression. Desktop and portrait use the same detail settings. The renderer follows native pixel density up to the GPU’s texture, framebuffer and viewport dimensions. Frame time controls any extra supersampling on lower-density displays.
+
+## Measurements
+
+An offscreen WebGL 2 run on an Apple M4 Pro with ANGLE Metal measured the production bundle after warmup. Each row covers two sets of 12 consecutive frames at 23 points in the flight, sampled at 60 Hz. All 552 draws per size used the SDR output on the same Mac. [GPU timings](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/) exclude browser compositing, loading and audio.
+
+| Drawing size | Median submission | Median GPU time | 95th percentile GPU time |
+| --- | --- | --- | --- |
+| 1920 × 1080 | 0.44 ms | 12.16 ms | 20.17 ms |
+| 2560 × 1440 | 0.50 ms | 17.73 ms | 26.13 ms |
+| 1170 × 2532 | 0.45 ms | 12.46 ms | 18.68 ms |
+
+Across 15 still frames at 960 × 540, rendering at 1920 × 1080 reduced mean high-frequency luma error on edges from 4.99 to 2.72 on an 8-bit scale. The reference was a 3840 × 2160 render downsampled with Lanczos. Both tests used MSAA and FXAA with no temporal history. This measures spatial edge quality in stills.
 
 ## Sources
 
 The planets use the [Cassini map of Jupiter](https://science.nasa.gov/photojournal/cassinis-best-maps-of-jupiter-cylindrical-map/) from NASA/JPL/Space Science Institute and the [Blue Marble cloud layer](https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/) by Reto Stöckli, NASA Earth Observatory. The Milky Way comes from [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/) by NASA/Goddard Space Flight Center Scientific Visualization Studio, with Gaia DR2 data from [ESA/Gaia/DPAC](https://gea.esac.esa.int/archive/documentation/GDR2/Miscellaneous/sec_credit_and_citation_instructions/).
 
-[Poly Haven](https://polyhaven.com/license) provided the [sky](https://polyhaven.com/a/industrial_sunset_puresky), [fir needles](https://polyhaven.com/a/fir_sapling_medium), [rock material](https://polyhaven.com/a/cliff_side), [first cliff scan](https://polyhaven.com/a/coastal_cliff_01), [second cliff scan](https://polyhaven.com/a/coastal_cliff_02) and [coastal rocks](https://polyhaven.com/a/coast_rocks_05). The unrigged [humpback whale](https://grab3d.com/models/animals/humpback-whale/) came from Grab3D.
+[Poly Haven](https://polyhaven.com/license) provided the [sky](https://polyhaven.com/a/industrial_sunset_puresky), [fir needles](https://polyhaven.com/a/fir_sapling_medium), [rock material](https://polyhaven.com/a/cliff_side), [first cliff scan](https://polyhaven.com/a/coastal_cliff_01), [second cliff scan](https://polyhaven.com/a/coastal_cliff_02), [coastal rocks](https://polyhaven.com/a/coast_rocks_05), [metal wear](https://polyhaven.com/a/rusty_metal_03) and [masonry](https://polyhaven.com/a/rustic_stone_wall_02). The unrigged [humpback whale](https://grab3d.com/models/animals/humpback-whale/) came from Grab3D.
 
-The score uses [Versilian Studios’ VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE). The location mix includes [humpback song by Spyrogumas](https://commons.wikimedia.org/wiki/File:Humpbackwhale2.ogg), [rain by Caesar](https://commons.wikimedia.org/wiki/File:Rain_and_thunder.ogg), [surf by HarmonicMess](https://freesound.org/people/HarmonicMess/sounds/838666/), [a splash by roboroo](https://freesound.org/people/roboroo/sounds/436792/), [bubbles by thaighaudio](https://freesound.org/people/thaighaudio/sounds/349884/), [rockfall by AlanCat](https://freesound.org/people/AlanCat/sounds/389303/), [a bell by Sojan](https://freesound.org/people/Sojan/sounds/353233/), [gulls by nigelcoop](https://freesound.org/people/nigelcoop/sounds/75195/) and [thunder by Fission9](https://freesound.org/people/Fission9/sounds/505113/).
-
-## Performance
-
-[Meshoptimizer’s WebAssembly decoder](https://github.com/zeux/meshoptimizer/blob/master/js/README.md#decoder) unpacks the model during [loading](./world.ts). During playback the GPU runs the [waves](./shaders/ocean.vert), [spray](./shaders/spray.vert) and [whale skinning](./shaders/whale.vert). In both tests the GPU spent more time drawing frames than JavaScript spent submitting them. WebAssembly still incurs [WebGL call overhead](https://emscripten.org/docs/optimizing/Optimizing-WebGL.html#avoid-redundant-calls). The [player](./main.ts) keeps the frame loop in JavaScript and adjusts pixel count to keep motion smooth.
-
-Measurements in headless Chrome 160 on an Apple M4 Pro (ANGLE Metal) used fixed drawing sizes and no pointer input. The portrait test used mobile settings on the same Mac. After warmup, each test sampled two passes of 12 consecutive frames at 60 Hz starting at seconds 1, 3, 6, 10, 16, 22, 26, 30, 34, 38, 43, 47, 49, 53, 56 and 59.
-
-| Drawing size | Median submission | Median [GPU time](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/) | 95th percentile GPU time |
-| --- | --- | --- | --- |
-| 1920×1080 | 1.14 ms | 3.92 ms | 8.00 ms |
-| 627×1357 | 1.09 ms | 2.57 ms | 6.44 ms |
+The score uses [Versilian Studios’ VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE). The location mix includes [humpback song by Spyrogumas](https://commons.wikimedia.org/wiki/File:Humpbackwhale2.ogg), [surf by HarmonicMess](https://freesound.org/people/HarmonicMess/sounds/838666/), [a splash by roboroo](https://freesound.org/people/roboroo/sounds/436792/), [bubbles by thaighaudio](https://freesound.org/people/thaighaudio/sounds/349884/), [a bell by Sojan](https://freesound.org/people/Sojan/sounds/353233/), [gulls by nigelcoop](https://freesound.org/people/nigelcoop/sounds/75195/) and [thunder by Fission9](https://freesound.org/people/Fission9/sounds/505113/).

@@ -1,7 +1,8 @@
 uniform sampler2D clouds, galaxy;
 uniform float crossing, eclipse;
 uniform bool reduced;
-uniform vec2 viewSize, anchor;
+uniform vec2 viewSize;
+in vec3 anchor;
 
 vec3 stars(vec2 p, float scale){
     vec2 s=p*scale;
@@ -44,7 +45,7 @@ vec3 planetaryRings(vec3 col,vec3 ray,vec3 center,vec3 sun,float hit,float secon
 vec3 orbitLight(vec2 p, float s, out vec2 focus, out float altitude){
     float plunge=sm(.35,3.36,s);
     vec2 sunPos=mix(vec2(.143+.019*s,.185),vec2(.057,.088),plunge);
-    sunPos=mix(sunPos,anchor,sm(1.83,2.28,s));
+    sunPos=mix(sunPos,anchor.xy,sm(1.83,2.28,s));
     vec3 sun=normalize(vec3(sunPos,-1.04));
     float distanceToCenter=1.041+3.28*exp(-.23*s-.026*sq(sq(max(s,0.))));
     float height=.034*tanh(1.14*s)+.045*plunge;
@@ -55,8 +56,10 @@ vec3 orbitLight(vec2 p, float s, out vec2 focus, out float altitude){
     focus=sunPos;
     if(s<0.){
         vec2 planet=-1.04*center.xy/center.z;
-        focus=mix(anchor,planet,sm(-3.34,-1.64,s));
-        p+=planet-focus;
+        float resolve=sm(-3.34,-1.64,s);
+        focus=mix(anchor.xy,planet,resolve);
+        float scale=1.04/(sqrt(sq(distanceToCenter)-1.)*max(.04,anchor.z));
+        p=planet+(p-focus)*mix(clamp(scale,.62,1.7),1.,resolve);
     }
     vec3 ray=normalize(vec3(p,-1.04));
     float projected=dot(center,ray);

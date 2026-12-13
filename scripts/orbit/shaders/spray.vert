@@ -4,13 +4,6 @@ out vec4 light;
 out float vapor;
 out vec2 stretch;
 
-vec3 thrown(vec3 p,float age,inout vec3 v){
-    p+=age*v;
-    p.y-=4.905*age*age;
-    v.y-=9.81*age;
-    return p;
-}
-
 void main() {
     gl_PointSize=1.;
     gl_Position=vec4(2.,2.,2.,1.);
@@ -27,10 +20,10 @@ void main() {
     vec3 p;
     vec3 velocity=vec3(0.);
     float fade=1.;
-    float size=.012+.033*r*r;
+    float size=.009+.022*r*r;
     vec3 tint=vec3(.62,.86,1.);
     if (t>=23.5) {
-        if(u>.42) return;
+        if(u>.23) return;
         float drift=sm(23.5,24.08,t);
         float bubbles=sm(25.9,24.2,t);
         vec2 eddy=dir*sqrt(seed.y);
@@ -42,18 +35,30 @@ void main() {
         vapor=-1.;
         stretch=vec2(.22*cos(t*3.+a),1.14+.38*r+.13*sin(t*4.+2.*a));
     } else if (t>7. && t<11.55) {
-        float z=9.+47.*h;
-        float side=seed.y<.5?-1.:1.;
-        vec2 base=vec2(side*(ridgeX(z)+1.2*(r-.5))-sin(z*.22)*1.59,z);
-        vec3 crest=punch(base).xyz;
-        if(crest.y<1.5) return;
-        float age=fract(u+slow*(.84+.4*seed.z));
-        velocity=vec3(-side*(1.2+2.4*seed.z)+dir.x,2.1+3.6*r,dir.y*1.68);
+        float z=12.+42.*h;
+        float phase=swellTime-15.291-.033*(z-36.);
+        float impact=sm(.16,.36,phase)*sm(.89,.42,phase);
+        bool splash=seed.y<.29;
+        vec2 base=vec2(ridgeX(z)+.52+(r-.5)*1.81,z);
+        vec4 crest=breaker(base);
+        if(splash)base.x-=7.38;
+        if(splash?impact<.001:crest.w<.008)return;
+        float age=fract(u+swellTime*(.81+.61*seed.z));
         vec3 dx,dz;
-        p=thrown(sea(base,dx,dz)+crest,age,velocity);
-        fade=sm(1.5,6.,crest.y)*sm(0.,.17,age)*sm(1.,.38,age)*sm(11.55,11.16,t);
-        tint=mix(vec3(.18,.35,.43),vec3(1.22,1.44,1.48),r)+flash*.38;
-        size*=1.23;
+        if(splash){
+            velocity=vec3(-3.1+3.8*dir.x,2.77+5.1*r,dir.y*3.31);
+            p=thrown(sea(base,dx,dz),age,velocity);
+            fade=impact;
+        }else{
+            velocity=vec3(-1.7-3.58*seed.z+dir.x,-.71+5.91*r,dir.y*1.76);
+            p=thrown(sea(base,dx,dz)+crest.xyz,age,velocity);
+            fade=sm(.01,.39,crest.w);
+        }
+        fade*=sm(0.,.13,age)*sm(1.,.46,age)*sm(11.55,11.16,t);
+        float scatter=pow(sat(dot(normalize(p-eye),lightDir)),6.);
+        tint=mix(vec3(.19,.36,.44),vec3(1.18,1.39,1.51),seed.y)+flash*.38;
+        tint+=warm*scatter*sunlight(p);
+        size=.007+.022*sq(fract(seed.y+seed.z));
     } else if (t<7. && u>.58) {
         float travel=mod(eye.z-41.*h,41.);
         vec2 base=vec2((seed.y-.5)*44.,eye.z-travel);
@@ -63,7 +68,7 @@ void main() {
         p.y+=runup(p,dx,dz);
         float wet=sm(.19,.045,rockDistance(p));
         if(wet<=0.)return;
-        float age=fract(u+slow*(.81+.59*seed.z));
+        float age=fract(u+t*(.81+.59*seed.z));
         velocity=vec3(dir.x*1.13,1.6+2.57*r,dir.y*1.02);
         fade=wet*sm(-.51,.79,p.y)*sm(7.,6.31,t)*sm(278.,271.,base.y);
         fade*=sm(1.,8.,travel)*sm(41.,31.,travel)*sm(0.,.086,age)*sm(.84,.27,age);
@@ -72,7 +77,7 @@ void main() {
         if(group<.27){
             vapor=1.+r*63.;
             size=.26+.52*r;
-            fade*=.134;
+            fade*=.067;
         }
     } else if (t<12.2) {
         if(u>.18) return;
@@ -93,62 +98,59 @@ void main() {
             joint=side<0.?16:13;
         }
         p=(joints[joint]*vec4(local,1.)).xyz;
-        float age=fract(h+.92*slow);
+        float age=fract(h+.92*sprayTime);
         velocity=vec3(-.31+.47*dir.y,-1.43-.88*r,dir.x*.82);
         p=thrown(p,age,velocity);
         fade=sm(12.83,14.3,t)*sm(19.6,18.68,t)*sm(.15,1.21,p.y)*sm(0.,.08,age)*sm(.98,.22,age);
         fade*=sm(1.,3.,length(p-eye));
-        size=.006+.014*sq(r);
+        size=.004+.012*sq(r);
         tint=vec3(1.11,1.33,1.49)*(.46+.93*seed.z);
-    } else if(group>.73) {
-        bool landing=t>19.;
-        float elapsed=landing?t-20.39:slow-12.17;
-        if(elapsed<=0. || elapsed>3.6) return;
-        float radius=landing?2.83+3.82*elapsed:2.5+2.55*elapsed;
-        vec2 origin=landing?vec2(5.,0.):vec2(-2.64,.16);
-        vec2 base=origin+dir*vec2(landing?1.724:1.19,1.)*(radius+1.61*(u-.5));
+    } else if(group>.71) {
+        bool landing=t>18.6;
+        float age=landing?impactTime():sprayTime-12.16;
+        if(age<0. || age>4.) return;
+        float radius=landing?.74+3.65*max(0.,t-20.23):1.31+2.35*age;
+        vec2 origin=landing?vec2(4.41+6.*(2.*h-1.),.83-h):vec2(-2.93,.17);
+        vec2 base=origin+dir*vec2(landing?1.:1.32,1.)*(radius+2.3*(u-.5));
         vec4 crest=punch(base);
-        if(crest.w<.05) return;
-        float age=fract(seed.z+elapsed*(.93+h*.32));
-        velocity=vec3(dir.x*1.46,1.86+2.83*r,dir.y*1.32);
+        if(crest.w<.04) return;
+        float life=fract(seed.z+age*(.98+h*.32));
+        velocity=vec3(dir.x*2.12,1.56+2.84*r,dir.y*2.01);
         vec3 dx,dz;
-        p=thrown(sea(base,dx,dz)+crest.xyz,age,velocity);
-        fade=sm(.05,.52,crest.w)*sm(.0,.15,age)*sm(.89,.35,age)*(landing?sm(23.5,23.,t):sm(19.,18.51,t));
-        size*=1.24;
-        tint=vec3(.62,.81,.84)*(.63+seed.y);
+        p=thrown(sea(base,dx,dz)+crest.xyz,life,velocity);
+        fade=sm(.04,.47,crest.w)*sm(.0,.15,life)*sm(.87,.37,life)*(landing?sm(4.,2.9,age):sm(18.6,17.,t));
+        size*=1.68;
+        tint=vec3(.62,.81,.91)*(.59+seed.y);
     } else {
-        bool landing=t>19.;
-        bool fin=landing&&r<.09;
-        bool nose=landing&&r>=.09&&r<.24;
-        bool contact=fin||nose;
-        float birth=landing?20.36+1.1*h:12.068+1.42*h;
-        if(contact) birth=(fin?19.66:20.19)+.39*h;
-        float age=landing?t-birth:slow-birth;
-        if(age<0.||age>3.4) return;
-        float energy=contact?(fin?.53:.72):(landing?1.27:1.);
-        float shape=.84+.16*sin(8.*a+2.7*h)+.09*cos(21.*a+u);
-        float speed=(4.9+7.1*u)*shape*energy;
-        vec2 impact=contact?(fin?vec2(3.54,-.3):vec2(9.58,-.29)):vec2(landing?4.82:-2.57,0.);
-        vec2 spread=dir*(contact?vec2(.96):vec2(1.51,.87))*energy;
-        vec2 horizontal=spread*(.57+3.91*seed.z)+vec2(.54,0.);
-        vec2 base=impact+spread*(1.04+h);
-        velocity=vec3(horizontal.x,speed,horizontal.y);
-        p=thrown(vec3(base.x,landing?.46:.16,base.y),age,velocity);
-        if(p.y<-.2)return;
-        size*=.75+1.29*sq(seed.y);
-        tint=mix(vec3(.18,.31,.39),vec3(1.48,1.59,1.68),seed.y)+flash*.31;
-        fade=sm(-.16,.86,p.y)*sm(3.27,1.06,age)*sm(0.,.043,age)*(landing?sm(23.5,22.86,t):sm(19.,17.5,t));
+        bool landing=t>18.6;
+        float age;
+        if(landing && r<.211) {
+            bool fin=r<.085;
+            bool tail=r>.143;
+            age=t-(fin?18.84+.97*h:(tail?20.39:20.066)+.39*h);
+            vec2 base=fin?mix(vec2(4.1,-1.9),vec2(5.7,-.2),h):tail?vec2(-1.57+h,2.35):vec2(9.47+h,-.32);
+            velocity=vec3(2.61*dir.x+.63,(fin?2.32:4.26)*(u+.47),2.73*dir.y);
+            p=thrown(vec3(base.x,.31,base.y),age,velocity);
+        } else {
+            p=eject(dir,h,.69+1.04*u,age,velocity);
+            p.xz+=dir*(seed.z-.34)*(.91+age*2.43);
+        }
+        if(age<0. || age>3.2 || p.y<-.21) return;
+        size*=.89+1.17*sq(seed.y);
+        float ray=sunlight(p)*whaleLight(p)*pow(sat(dot(normalize(p-eye),lightDir)),7.);
+        tint=(vec3(.26,.43,.56)+ray*vec3(.68,.64,.53))*(.3+1.06*seed.y)+flash*.25;
+        fade=sm(-.21,.47,p.y)*sm(3.2,.76,age)*sm(0.,.087,age)*(landing?sm(23.5,22.6,t):sm(18.6,16.5,t));
     }
     if(fade<.003)return;
     bool spindrift=t<11.55;
-    if(t>7.&&t<23.5&&!runoff&&fract(group*4.13)<.118) {
+    if(t>7.&&t<23.5&&!runoff&&fract(group*4.13)<.156) {
         vapor=1.+r*81.;
-        size=.21+seed.x*.827;
-        fade*=.124;
+        size=.107+seed.x*.47;
+        fade*=.095;
         tint=mix(tint,vec3(.32,.54,.63),.71);
         if(spindrift) {
-            size*=1.36;
-            fade*=1.21-.74*sm(10.21,10.86,t);
+            size*=1.38;
+            fade*=.76-.23*sm(10.21,10.86,t);
             tint+=vec3(.45,.31,.2)*sunlight(p);
         }
     }
@@ -165,6 +167,6 @@ void main() {
         width*=1.+min(2.,length(stretch));
         fade*=.5+.56*seed.z;
     }
-    gl_PointSize=clamp(width,1.,80.);
+    gl_PointSize=max(1.,width);
     light=vec4(tint,fade*sm(.27,1.29,clip.w)*opacity);
 }

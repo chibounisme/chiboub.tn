@@ -3,7 +3,6 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, type Manifest } from 'vite';
 import type * as Renderer from '../src/render.tsx';
-import { checkImageBudget } from './image-budget.ts';
 import { checkOutput } from './check-output.ts';
 
 const threeLicense = await readFile('node_modules/three/LICENSE', 'utf8');
@@ -99,7 +98,6 @@ try {
   );
   await writeFile(join(output, '.nojekyll'), '');
   await rm(join(output, '.vite'), { recursive: true, force: true });
-  await checkImageBudget(output);
   await checkOutput(output, { file: orbit.file, assets: orbitAssets });
   // Publish only validated output. Failed builds preserve the last successful site.
   await rm(resolve(root, 'dist'), { recursive: true, force: true });

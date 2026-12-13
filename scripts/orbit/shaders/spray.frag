@@ -8,7 +8,7 @@ void main() {
     float radius=dot(p,p);
     if(radius>1.) discard;
     if(vapor>0.){
-        float cloud=fbm(p*2.6+vapor-vec2(slow*.29,slow*.61));
+        float cloud=fbm(p*2.6+vapor-vec2(swellTime*.29,swellTime*.61));
         frag=vec4(light.rgb,light.a*sq(1.-radius)*sm(.21,.71,cloud));
         return;
     }

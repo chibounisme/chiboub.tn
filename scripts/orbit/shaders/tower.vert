@@ -1,5 +1,9 @@
 in vec3 position,normal;
 in float _metal;
+in vec2 uv;
+out vec2 tile;
+in vec4 baked;
+out vec4 indirect;
 uniform mat4 modelMatrix;
 
 out vec3 q,N,local;
@@ -7,12 +11,9 @@ flat out int matID;
 void main(){
     vec3 p=position;
     local=position;
+    tile=uv;
     vec3 normalAt=normal;
     matID=int(_metal);
-    if(matID<5 && position.y<.38 && length(position.xz)>.125){
-        vec2 radial=normalize(position.xz);
-        normalAt.xz=radial*dot(radial,normal.xz);
-    }
     if(matID==5){
         float a=1.69*(t-5.50);
         vec3 axis=normalize(vec3(.226,-.495,.839));
@@ -22,5 +23,7 @@ void main(){
     }
     q=(modelMatrix*vec4(p,1)).xyz;
     N=mat3(modelMatrix)*normalAt;
+    indirect=baked*baked;
+    if(matID==5)indirect=irradiance(q,N);
     gl_Position=vp*vec4(q,1.);
 }

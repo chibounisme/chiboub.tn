@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { mountOrbit } from '../scripts/orbit/main.ts';
+import { LENGTH } from '../scripts/orbit/motion.ts';
 import type { createWorld } from '../scripts/orbit/world.ts';
 import { renderPage } from '../src/render.tsx';
 
@@ -20,7 +21,7 @@ function press(key: string) {
   window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
 }
 
-async function setup({ mobile = false, reduced = false, fullscreen = false } = {}) {
+async function setup({ mobile = false, reduced = false, fullscreen = false, start = true } = {}) {
   vi.useFakeTimers();
   const viewport = new EventTarget();
   let resize: () => void;
@@ -31,7 +32,7 @@ async function setup({ mobile = false, reduced = false, fullscreen = false } = {
     disconnect = disconnect;
   });
   vi.stubGlobal('visualViewport', viewport);
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced-motion') ? reduced : mobile }));
+  vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
   const { html } = renderPage('/orbit/', { css: '/site.css', orbit: { script: '/main.js', css: '/orbit.css' } });
   document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
   const root = document.getElementById('orbit')!;
@@ -65,12 +66,59 @@ async function setup({ mobile = false, reduced = false, fullscreen = false } = {
   unmount = mountOrbit();
   expect(root.dataset.state).toBe('loading');
   await vi.dynamicImportSettled();
+  if (start) {
+    expect(root.dataset.state).toBe('ready');
+    button('silent').click();
+  }
   return { root, canvas, button, tick, size, viewport, resize: () => resize(), disconnect, enter, exit };
 }
 
+it('reports asset progress and clears the download count before the first frame', async () => {
+  const loading: string[][] = [];
+  create.mockImplementationOnce((_canvas, _signal, report: Parameters<typeof createWorld>[2]) => {
+    for (const [stage, size] of [['Loading islands and light', 9], ['Preparing the first frame']] as const) {
+      report(stage, size);
+      loading.push([document.getElementById('status')!.textContent, document.getElementById('download')!.textContent]);
+    }
+    return Promise.resolve(world);
+  });
+  const { root } = await setup({ start: false });
+  expect(loading).toEqual([['Loading islands and light', '9 MB'], ['Preparing the first frame', '']]);
+  expect(root.dataset.state).toBe('ready');
+});
+
+it('waits for a deliberate start even after resizing, a tab switch and GPU recovery', async () => {
+  const fetchAudio = vi.fn();
+  vi.stubGlobal('fetch', fetchAudio);
+  const { root, canvas, button, tick, size, resize } = await setup({ start: false });
+  expect(button('start').textContent).toBe('Play with sound');
+  expect(button('silent').hidden).toBe(false);
+  tick(120);
+  expect(world.draw).toHaveBeenCalledOnce();
+  size.width = 960;
+  resize();
+  tick(1);
+  expect(world.draw.mock.lastCall?.slice(0, 3)).toEqual([960, 720, 0]);
+  document.dispatchEvent(new Event('visibilitychange'));
+  canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  canvas.dispatchEvent(new Event('webglcontextrestored'));
+  await vi.dynamicImportSettled();
+  tick(30);
+  expect(root.dataset.state).toBe('ready');
+  expect(world.draw.mock.calls.every((call) => call[2] === 0)).toBe(true);
+  expect(fetchAudio).not.toHaveBeenCalled();
+  button('silent').click();
+  tick(1);
+  expect(root.dataset.state).toBe('playing');
+  expect(world.draw.mock.lastCall?.[2]).toBe(1);
+  canvas.click();
+  expect(button('sound').ariaLabel).toBe('Unmute');
+  expect(fetchAudio).not.toHaveBeenCalled();
+});
+
 it('holds the final frame until manual replay without reloading the world', async () => {
   const { root, canvas, button, tick, resize } = await setup({ mobile: true });
-  expect(create).toHaveBeenCalledWith(canvas, expect.any(AbortSignal), true);
+  expect(create).toHaveBeenCalledWith(canvas, expect.any(AbortSignal), expect.any(Function));
   expect(root.querySelector('video')).toBeNull();
   expect(root.dataset.state).toBe('playing');
   expect(button('sound').ariaLabel).toBe('Unmute');
@@ -79,20 +127,20 @@ it('holds the final frame until manual replay without reloading the world', asyn
   tick(10);
   tick(24.2);
   tick(17.8);
-  tick(8.2);
+  tick(8);
   tick(121.25);
-  expect(world.draw.mock.calls.map((call) => call[2])).toEqual([0, 10, 34.2, 52, 60]);
+  expect(world.draw.mock.calls.map((call) => call[2])).toEqual([0, 10, 34.2, 52, 60, LENGTH]);
   expect(root.dataset.state).toBe('ended');
   expect(button('start').hidden).toBe(true);
   expect(button('play').ariaLabel).toBe('Replay');
   resize();
   tick(1);
-  expect(world.draw.mock.lastCall?.[2]).toBe(60);
+  expect(world.draw.mock.lastCall?.[2]).toBe(LENGTH);
   button('play').click();
   tick(0);
   expect(world.draw.mock.lastCall?.[2]).toBe(0);
   expect(root.dataset.state).toBe('playing');
-  tick(60);
+  tick(LENGTH);
   canvas.click();
   tick(1);
   expect(world.draw.mock.lastCall?.[2]).toBe(1);
@@ -161,7 +209,7 @@ it('reacts to a touch drag without turning on audio and eases back to center', a
   expect(button('sound').ariaLabel).toBe('Unmute');
   tick(1);
   expect(world.draw.mock.lastCall?.[3]).toBeCloseTo(0);
-  tick(60);
+  tick(LENGTH);
   const draws = world.draw.mock.calls.length;
   pointer('pointerdown', 300);
   pointer('pointermove', 10);
@@ -188,7 +236,7 @@ it('supports fullscreen on the entire scene and honors reduced motion', async ()
 
 it('offers a retry for missing WebGL or a failed model load', async () => {
   create.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('offline'));
-  const { root, button } = await setup();
+  const { root, button } = await setup({ start: false });
   expect(root.dataset.state).toBe('error');
   expect(root.textContent).toContain('WebGL 2');
   button('start').click();
@@ -196,18 +244,18 @@ it('offers a retry for missing WebGL or a failed model load', async () => {
   expect(root.dataset.state).toBe('error');
   button('start').click();
   await vi.dynamicImportSettled();
-  expect(root.dataset.state).toBe('playing');
+  expect(root.dataset.state).toBe('ready');
 });
 
-it('reduces the actual drawing size on slow frames, then recovers without slowing the clock', async () => {
-  const { canvas, size, tick } = await setup();
-  canvas.width = size.width;
-  canvas.height = size.height;
+it('adjusts extra supersampling without slowing the clock or undersampling', async () => {
+  const { tick } = await setup();
   for (let i = 0; i < 432; i++) tick(1 / 60);
-  for (let i = 0; i < 36; i++) tick(1 / 30);
+  const high = world.draw.mock.lastCall![5];
+  for (let i = 0; i < 180; i++) tick(1 / 30);
   const reduced = world.draw.mock.lastCall![5];
-  expect(reduced).toBeLessThan(canvas.width * canvas.height);
-  expect(world.draw.mock.lastCall?.[2]).toBeCloseTo(8.4);
+  expect(reduced).toBe(1);
+  expect(reduced).toBeLessThan(high);
+  expect(world.draw.mock.lastCall?.[2]).toBeCloseTo(13.2);
   for (let i = 0; i < 144; i++) tick(1 / 60);
   expect(world.draw.mock.lastCall?.[5]).toBeGreaterThan(reduced);
 });
@@ -221,7 +269,7 @@ it('joins the score after decoding, follows audio time and resumes in sync after
     onstatechange: () => {},
     resume: vi.fn().mockResolvedValue(undefined),
     close: vi.fn(),
-    decodeAudioData: vi.fn().mockResolvedValue({ duration: 60 }),
+    decodeAudioData: vi.fn().mockResolvedValue({ duration: LENGTH }),
     createGain: () => ({ gain, connect: vi.fn(), disconnect: vi.fn() }),
     createBufferSource() { return Object.assign(source, { context: this }); },
   };
@@ -230,42 +278,52 @@ it('joins the score after decoding, follows audio time and resumes in sync after
   });
   const load = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) });
   vi.stubGlobal('fetch', load);
-  const { canvas, tick, button } = await setup();
+  const { root, tick, button } = await setup({ start: false });
   expect(load).not.toHaveBeenCalled();
+  press(' ');
+  expect(root.dataset.state).toBe('starting');
+  tick(2);
+  expect(world.draw.mock.lastCall?.[2]).toBe(0);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(source.start).toHaveBeenCalledWith(0, 0);
+  expect(root.dataset.state).toBe('playing');
+  audio.currentTime = 8;
   tick(8);
-  canvas.click();
+  press('m');
   tick(0.5);
+  audio.currentTime = 8.5;
+  press('m');
   await vi.advanceTimersByTimeAsync(0);
   expect(source.start).toHaveBeenCalledWith(0, 8.5);
   expect(gain.value).toBe(0);
   expect(gain.setTargetAtTime).toHaveBeenCalledWith(1, 0, 0.003);
   expect(source).not.toMatchObject({ loop: true });
   expect(button('sound').ariaLabel).toBe('Mute');
-  audio.currentTime = 3.5;
+  audio.currentTime = 12;
   tick(4);
   expect(world.draw.mock.lastCall?.[2]).toBe(12);
-  expect(source.start).toHaveBeenCalledOnce();
-  expect(source.stop).not.toHaveBeenCalled();
+  expect(source.start).toHaveBeenCalledTimes(2);
+  expect(source.stop).toHaveBeenCalledOnce();
   audio.state = 'interrupted';
   audio.onstatechange();
-  expect(source.stop).toHaveBeenLastCalledWith(3.5);
+  expect(source.stop).toHaveBeenLastCalledWith(12);
   tick(2);
   expect(world.draw.mock.lastCall?.[2]).toBe(14);
   audio.state = 'running';
   audio.onstatechange();
   expect(source.start).toHaveBeenLastCalledWith(0, 14);
   press(' ');
-  expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 3.5, 0.003);
-  expect(source.stop).toHaveBeenLastCalledWith(3.524);
+  expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 12, 0.003);
+  expect(source.stop).toHaveBeenLastCalledWith(12.024);
   tick(10);
   audio.currentTime += 10;
   press(' ');
   expect(source.start).toHaveBeenLastCalledWith(0, 14);
-  audio.currentTime += 46;
-  tick(46);
+  audio.currentTime += LENGTH - 14;
+  tick(LENGTH - 14);
   expect(button('play').ariaLabel).toBe('Replay');
   const starts = source.start.mock.calls.length;
-  tick(60);
+  tick(LENGTH);
   expect(source.start).toHaveBeenCalledTimes(starts);
   press(' ');
   expect(source.start).toHaveBeenLastCalledWith(0, 0);
@@ -278,10 +336,54 @@ it('joins the score after decoding, follows audio time and resumes in sync after
 
 it('continues rendering muted if sound is unavailable', async () => {
   vi.stubGlobal('AudioContext', undefined);
-  const { canvas, button, tick } = await setup();
-  canvas.click();
+  const { button, tick } = await setup();
+  button('sound').click();
   await vi.advanceTimersByTimeAsync(0);
   expect(button('sound').ariaLabel).toBe('Unmute');
   tick(20);
   expect(world.draw.mock.lastCall?.[2]).toBe(20);
+});
+
+it('keeps the silent choice available if audio is blocked', async () => {
+  vi.stubGlobal('AudioContext', undefined);
+  const { root, button, tick } = await setup({ start: false });
+  button('start').click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(root.dataset.state).toBe('ready');
+  expect(root.querySelector('#status')?.textContent).toMatch(/Sound unavailable/);
+  expect(button('silent').hidden).toBe(false);
+  button('silent').click();
+  tick(1);
+  expect(world.draw.mock.lastCall?.[2]).toBe(1);
+  expect(button('sound').ariaLabel).toBe('Unmute');
+});
+
+it('lets viewers play muted while the score decodes without unmuting when it finishes', async () => {
+  let finish: () => void;
+  const decode = new Promise<{ duration: number }>((resolve) => {
+    finish = () => resolve({ duration: LENGTH });
+  });
+  const source = vi.fn();
+  vi.stubGlobal('AudioContext', class {
+    state = 'running';
+    resume = vi.fn().mockResolvedValue(undefined);
+    decodeAudioData = () => decode;
+    createBufferSource = source;
+    close = vi.fn();
+  });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }));
+  const { root, button, tick } = await setup({ start: false });
+  button('start').click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(root.dataset.state).toBe('starting');
+  expect(button('silent').hidden).toBe(false);
+  button('silent').click();
+  tick(0.5);
+  finish!();
+  await vi.advanceTimersByTimeAsync(0);
+  tick(0.5);
+  expect(source).not.toHaveBeenCalled();
+  expect(root.dataset.state).toBe('playing');
+  expect(button('sound').ariaLabel).toBe('Unmute');
+  expect(world.draw.mock.lastCall?.[2]).toBe(1);
 });

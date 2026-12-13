@@ -60,7 +60,7 @@ describe('static pages', () => {
     expect(doc.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://chiboub.tn/orbit/');
     expect(doc.querySelector('meta[name="viewport"]')?.getAttribute('content')).toContain('viewport-fit=cover');
     expect(doc.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain('noindex');
-    expect(doc.querySelector('main[data-state="loading"] [role="status"]')?.textContent).toBe('Loading');
+    expect(doc.querySelector('main[data-state="loading"] [role="status"]')?.textContent).toBe('Loading the scene');
     expect(doc.querySelector('#orbit > canvas[role="img"][aria-label]:not([hidden])')).not.toBeNull();
     expect(doc.querySelector('article, nav, a, video, source')).toBeNull();
     expect(doc.querySelector('link[rel="stylesheet"]')?.getAttribute('href')).toBe(orbit.css);

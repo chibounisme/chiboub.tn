@@ -1,7 +1,7 @@
 uniform sampler2D pigment, relief, bands;
 uniform highp sampler3D grain;
 uniform vec3 corneaRay;
-uniform bool underwater;
+in float immersion;
 
 in vec3 world, rest, geometric, panel, girth;
 in vec4 axis;
@@ -16,13 +16,6 @@ float fifth(float x) {
     return xx*xx*x;
 }
 
-float ggx(float nv, float nl, float nh, float rough) {
-    float a2 = sq(sq(rough));
-    float nd = nh*nh*(a2-1.)+1.;
-    float g = nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2);
-    return a2/max(.00000015,2.*PI*nd*nd*g);
-}
-
 vec3 environment(vec3 r, float rough) {
     vec3 sky=skyLight(r,.23+19.*rough*rough)*2.54;
     float rim=exp(-abs(r.y)*4.);
@@ -33,11 +26,11 @@ vec3 environment(vec3 r, float rough) {
 }
 
 vec3 iris(vec2 uv, vec3 view, float awake) {
-    vec2 cap=uv*vec2(.69,.63);
+    vec2 cap=uv*vec2(.71,.59);
     vec3 n=normalize(vec3(cap,sqrt(max(.01,1.-dot(cap,cap)))));
     vec3 ray=refract(-view,n,.73);
     vec2 gaze=mix(vec2(.064,-.039),vec2(-.066,.06),awake);
-    vec2 irisPos=uv+ray.xy*(.28*n.z)/max(.5,-ray.z)-gaze;
+    vec2 irisPos=(uv+ray.xy*(.14*n.z)/max(.5,-ray.z)-gaze)*vec2(1.77,1.49);
     float r=length(irisPos);
     vec2 radial=irisPos/max(r,.001);
     float angle=atan(radial.y,radial.x+1.e-6);
@@ -46,25 +39,27 @@ vec3 iris(vec2 uv, vec3 view, float awake) {
     vec4 fleck=textureLod(grain,vec3(radial*1.71,r*.53+fiber.x*.11),0.);
     float lace=sin(47.*r+8.*fiber.a+5.*coarse.r+fleck.g*1.1);
     float threads=sin(123.*angle+8.*fiber.r+coarse.z*11.+fleck.y*2.+lace);
-    float veins=.27*coarse.b+.39*fiber.a+.34*fleck.r+.11*threads+.102*lace;
+    float veins=.27*coarse.b+.39*fiber.a+.34*fleck.r+.047*threads+.081*lace;
     float light=sm(17.1,17.59,t);
-    float pupil=.56-.089*light+.018*sin(4.22*t);
-    vec2 oval=irisPos*vec2(.94,1.13);
-    oval.y+=(.081+.14*light)*sm(.54,.03,abs(oval.x))*sm(-.13,.28,oval.y);
-    float edge=length(oval)-pupil+.022*(fiber.w-.5);
-    float gold=sm(.24,.024,edge+.22*(coarse.a-.5)+.064*fiber.b);
+    float pupil=.77-.047*light+.009*sin(4.22*t);
+    vec2 oval=irisPos*vec2(.98,1.09);
+    oval.y+=(.064+.071*light)*sm(.69,.03,abs(oval.x))*sm(-.13,.28,oval.y);
+    float edge=length(oval)-pupil+.011*(fiber.w-.5);
     float pulse=exp(-sq(3.66*(t-17.29)));
-    vec3 irisColor=mix(vec3(.023,.094,.132),vec3(.332,.153,.038),gold);
-    irisColor+=vec3(.024,.174,.166)*pulse;
     float bright=sm(.46,.85,veins);
-    float limbus=sm(.945,.71,r+.094*(fiber.g-.5));
-    vec3 color=irisColor*(.25+.97*bright+veins*veins*1.37)*limbus;
-    color+=vec3(.57,.51,.33)*sm(.76,.98,veins)*limbus;
-    color*=1.-.8*sm(-.17,.67,uv.y);
-    color=mix(vec3(.0008,.0016,.0024),color,sm(-.012,.021,edge));
+    float glimmer=sm(.24,.018,edge+.14*(coarse.a-.5)+.034*fiber.b);
+    vec3 irisColor=mix(vec3(.005,.014,.027),vec3(.026,.060,.103),glimmer);
+    irisColor+=vec3(.035,.024,.009)*sm(.48,-.74,uv.y)*bright;
+    float limbus=sm(1.02,.81,r+.029*(fiber.g-.5));
+    vec3 color=irisColor*(.25+.63*bright+veins*veins*1.09)*limbus;
+    color*=1.-.67*sm(-.17,.67,uv.y);
+    color=mix(vec3(.0009,.0021,.0042),color,sm(-.012,.021,edge));
+    color+=vec3(.009,.037,.088)*exp(-sq((edge+.011*coarse.g)*19.))*(.29+.56*pulse)*(.53+.85*veins);
+    float sclera=sm(.68,.97,abs(uv.x)+.42*abs(uv.y)+.038*fiber.b);
+    color+=vec3(.093,.164,.204)*sclera*(.41+.47*fiber.z);
 
     vec3 reflected=reflect(-view,n)*vec3(-1.,1.,-1.);
-    vec3 sky=environment(reflected,.107);
+    vec3 sky=environment(reflected,.094)*.41;
     vec3 center=normalize(vec3(-.246,.565,-1.));
     vec3 delta=(reflected-center)/.282;
     float d=length(delta);
@@ -74,9 +69,9 @@ vec3 iris(vec2 uv, vec3 view, float awake) {
     ring*=1.-.86*exp(-sq(23.*(arc-1.88)));
     vec3 gas=textureLod(bands,vec2(.269+.18*disk.x,.5-.335*disk.y),2.2).rgb;
     float shade=sm(-.16,.86,disk.x-.58*disk.y);
-    vec3 planet=gas*gas*vec3(7.8,6.51,5.7)*(.27+shade)+vec3(.14,.65,1.17)*sm(.68,1.,d);
+    vec3 planet=gas*gas*vec3(6.51,5.61,4.9)*(.27+shade)+vec3(.14,.65,1.17)*sm(.68,1.,d);
     sky=mix(sky,planet,sm(1.03,.976,d))+vec3(2.21,1.88,1.41)*ring;
-    float fresnel=.032+.82*fifth(1.-sat(dot(view,n)));
+    float fresnel=.025+.82*fifth(1.-sat(dot(view,n)));
     color=mix(color,sky,fresnel);
     float sunDist=length(reflected-lightDir);
     color+=warm*(5.6*exp(-sq(sunDist*46.))+.21*exp(-sq(sunDist*9.)));
@@ -84,44 +79,55 @@ vec3 iris(vec2 uv, vec3 view, float awake) {
 }
 
 vec3 cornea(vec3 skin, vec2 coord, float grainTone) {
-    coord.y-=.132*coord.x;
+    coord.y-=.086*coord.x;
     float blink=sm(16.71,16.96,t)*sm(17.31,16.963,t);
     float awake=sm(16.983,17.27,t);
-    float socketRadius=length(coord*vec2(.85,1.));
     vec3 uvw=vec3(rest.xy,1.29-dot(rest.xy-socket,vec2(.21,.38)));
     vec4 ripple=textureLod(grain,uvw*.87,0.);
     vec4 crease=textureLod(grain,uvw*3.24,0.);
-    vec3 surface=uvw+.014*(crease.gba-.5)+.005*(ripple.rgb-.5);
+    vec3 surface=uvw+.004*(crease.gba-.5)+.003*(ripple.rgb-.5);
     vec4 pores=textureLod(grain,surface*14.6,0.);
-    float span=sat(1.-sq(coord.x));
-    float seam=coord.y+blink*(.262+.043*coord.x)*span+.083*sq(coord.x)+.016*(crease.r-.5);
-    float open=max(.024,1.-blink);
-    float height=(.762+.049*coord.x)*open;
-    float rim=(length(vec2(coord.x,seam*(1.+.154*sq(coord.x))/height))-1.)*open;
-    rim=max(rim,abs(coord.x)-1.);
-    float aa=max(.004,.57*fwidth(rim));
+    float x=abs(coord.x);
+    float span=pow(sat(1.-sq(x)),.91);
+    float seam=coord.y+blink*(.219+.054*coord.x)*span+.062*sq(x)+.017*(crease.r-.5);
+    float open=max(.021,1.-blink);
+    float height=span*(.591+.045*coord.x)*open;
+    float rim=max(abs(seam)-height,x-1.);
+    float aa=max(.004,.69*fwidth(rim));
     float aperture=sm(.002+aa,-.009-aa,rim)*sm(.999,.95,blink);
 
-    float lip=exp(-sq((rim-.102)*10.))*sm(1.22,.85,abs(coord.x));
-    float lid=exp(-sq((socketRadius-1.12)*2.67));
-    float bone=socketRadius+.137*ripple.a+.047*crease.w+.11*sin(3.*coord.x+coord.y);
-    float fold=sin(17.1*bone)+.38*cos(42.*bone+2.*ripple.b)+.108*cos(88.*bone+crease.a);
-    float depth=sm(.59,1.31,socketRadius)*(.34+.66*ripple.y);
-    float wrinkle=fold*depth;
-    float bump=.116*lip+.15*lid+.019*wrinkle+.046*ripple.b+.015*crease.y;
+    float r=length(vec2(coord.x*.68,seam*.93));
+    float lid=abs(seam)-.56*span;
+    float channel=abs(seam)-height+.032*(crease.a-.5)+.041*(ripple.z-.5);
+    float tail=sm(2.92,.66,x)*exp(-sq(channel*10.));
+    float edge=sm(1.61,.73,x);
+    float brow=r+.081*(ripple.a-.5)+.041*(crease.w-.5)+.079*coord.x;
+    float pad=exp(-sq((brow-1.08)*2.19));
+    float ridge=exp(-sq((channel-.191)*5.6))*edge;
+    float ditch=exp(-sq((brow-1.72)*4.2));
+    float fold=sin(18.1*brow+.93*crease.w)+.34*cos(39.*brow+1.44*ripple.b);
+    float foldZone=sm(.77,1.44,brow);
+    float bump=.074*ridge+.26*pad-.137*ditch-.061*tail+.012*fold*foldZone;
     vec2 gradient=vec2(dFdx(bump),dFdy(bump))/max(vec2(.0001),vec2(length(dFdx(coord)),length(dFdy(coord))));
-    vec3 normal=normalize(vec3(-gradient+.27*(pores.xy-.5),1.));
-    float key=sat(dot(normal,normalize(vec3(-.28,.57,.81))));
-    float film=pow(key,37.)*(.17+.83*pores.g);
-    vec3 tissue=vec3(.025,.034,.042)*(.45+grainTone+.11*crease.g);
-    vec3 lidColor=mix(skin,tissue,sm(3.42,1.13,socketRadius));
-    lidColor+=vec3(.059,.029,.02)*lip*(.42+crease.b);
-    lidColor*=mix(.39,1.2,key)*(.73+.29*wrinkle+.28*pores.b+.19*crease.y);
-    lidColor+=vec3(.15,.194,.239)*film*(.93+lip);
-    lidColor+=vec3(.031,.041,.055)*sm(.72,.918,pores.r)*(.27+.73*key)*crease.g;
-    lidColor*=1.-.83*exp(-sq(rim*21.));
-    float tear=exp(-sq((rim-.024)*58.))*sm(.1,-.32,seam);
-    lidColor+=vec3(.20,.26,.3)*tear*crease.g;
+    float path=mix(.91*channel,brow,sm(.04,1.05,lid))+.011*(crease.z-.5);
+    float lines=sin(176.*path+1.4*ripple.a+1.31*crease.a)*sm(3.52,1.,176.*fwidth(path));
+    lines*=sm(.22,.65,.66*ripple.g+.34*pores.w);
+    vec3 normal=normalize(vec3(-gradient+.164*(pores.xy-.5)+vec2(.028,.077)*lines,1.));
+    float key=sat(dot(normal,normalize(vec3(-.37,.74,.61))));
+    float film=pow(key,18.)*(.23+.77*pores.g);
+    float wet=sm(-.26,.94,normal.y+.27*ripple.w);
+    float highlight=sm(1.11,.61,x)*sm(.91,.23,abs(channel-.13));
+    vec3 tissue=vec3(.009,.015,.022)*(.49+grainTone+.24*crease.g);
+    vec3 lidColor=mix(skin,tissue,sm(2.14,.97,brow));
+    lidColor*=mix(.31,1.3,key)*(.81+.117*lines+.24*pores.b+.17*crease.y);
+    lidColor+=vec3(.11,.178,.236)*film*(.61+ridge);
+    lidColor+=vec3(.051,.099,.151)*wet*wet*ridge*(.79+.212*lines);
+    lidColor+=vec3(.154,.209,.251)*sm(.63,.91,pores.r)*sm(.52,.76,crease.y)*(.23+.76*key);
+    lidColor+=vec3(.074,.108,.141)*highlight*sm(.17,-.14,seam)*exp(-sq((channel-.088)*10.));
+    float creaseEnd=sm(.78,1.14,x)*sm(2.9,1.17,x);
+    lidColor*=(1.-.86*tail)*(1.-.62*ditch)*(1.-.83*creaseEnd*exp(-sq(channel*5.8)));
+    float tear=exp(-sq((rim-.036)*57.))*sm(.1,-.32,seam);
+    lidColor+=vec3(.22,.34,.42)*tear*(.16+crease.g)*sm(1.,.76,x);
     if(aperture>0.) {
         vec3 view=normalize(vec3(corneaRay.xy,max(.48,abs(corneaRay.z))));
         vec3 color=iris(coord,view,awake);
@@ -131,15 +137,7 @@ vec3 cornea(vec3 skin, vec2 coord, float grainTone) {
         color+=vec3(.21,.25,.29)*meniscus*(.24+crease.a)*(.5+pores.z);
         lidColor=mix(lidColor,color,aperture);
     }
-    return mix(skin,lidColor,sm(3.56,2.35,socketRadius)*sm(1.,1.14,abs(rest.z)));
-}
-
-float caustic(vec3 point) {
-    vec2 plane=point.xz-point.y*vec2(.19,-.7);
-    vec2 ripple=texture(noiseField,plane*.013+vec2(.01,.004)*t).ba-.5;
-    vec2 cell=texture(noiseField,plane*.021+.042*ripple-vec2(.004,.009)*t).ba-.5;
-    float ridge=min(abs(cell.x),abs(cell.y));
-    return exp(-sq(62.*ridge));
+    return mix(skin,lidColor,sm(2.8,1.82,r)*sm(1.,1.14,abs(rest.z)));
 }
 
 void main() {
@@ -168,7 +166,7 @@ void main() {
     vec4 film=texture(grain,drainage*vec3(.64,.065,.68)+vec3(.005*large.x,flow,.007*large.y));
     vec4 rivulet=texture(grain,drainage*vec3(.21,.03,.25)+vec3(.01*broad.x,flow*.39,.0));
     float trail=sm(.55,.78,film.x*.68+rivulet.w*.32);
-    float wet=underwater ? 0. : .63+.33*trail;
+    float wet=(1.-immersion)*(.63+.33*trail);
     float dapple=.55*broad.g+.3*large.r+.15*mid.r;
     vec2 detail=(mid.xy-.5)*.067+(fine.xy-.5)*.091+(pore.xy-.5)*.14;
     detail+=(film.yz-.5)*(.027+.16*trail)*wet;
@@ -192,12 +190,12 @@ void main() {
     vec3 base=vec3(.017,.023,.026)+pow(encoded,vec3(2.2))*.32;
     base*=.27+.71*dapple+.27*fine.z+.21*mid.x;
     base+=vec3(.239,.232,.208)*freckle;
-    base=mix(base,vec3(.58,.558,.534)*(.56+.49*dapple+.36*fine.b),chalk);
+    base=mix(base,vec3(.52,.496,.463)*(.48+.59*dapple+.41*fine.b),chalk);
     float rough=clamp(.253+.1*(large.a-.5)-.093*trail,.12,.39);
     float variance=dot(dFdx(coat),dFdx(coat))+dot(dFdy(coat),dFdy(coat));
     rough=sqrt(sq(rough)+min(.054,.24*variance));
 
-    vec3 light=underwater ? normalize(vec3(.19,1.,-.7)) : lightDir;
+    vec3 light=normalize(mix(lightDir,waterSun(),immersion));
     vec3 h=normalize(v+light);
     float nv=clamp(dot(n,v),.017,1.);
     float nh=sat(dot(n,h));
@@ -206,22 +204,23 @@ void main() {
     float ao=clamp(cavity,.12,1.);
     float visible=sm(-.12,.10,dot(geom,light));
     float wrap=sat(.51+.49*n.y);
-    vec3 ambient=mix(vec3(.069,.145,.194),vec3(.38,.49,.63),wrap);
+    vec4 bounce=irradiance(world,n);
+    vec3 ambient=bounce.rgb+flash*lightBlue*bounce.a*(.34+.66*wrap);
     vec3 key=vec3(3.4,2.17,1.23);
     float shafts=0.;
-    if (underwater) {
+    if (immersion<1.) key*=.32+.68*softSun(world);
+    if (immersion>0.) {
         shafts=caustic(world);
-        key=vec3(.23,1.56,1.73)*(.38+1.38*shafts);
-        ambient*=vec3(.41,.68,.88);
-    } else {
-        ambient+=flash*vec3(.35,.54,.77);
-        key*=.32+.68*sunlight(world);
+        key=mix(key,vec3(.34,1.27,1.53)*(.26+2.68*shafts),immersion);
+        ambient*=mix(vec3(1.),vec3(.31,.48,.64),immersion);
     }
+    key*=.13+.87*whaleLight(world+.032*geom);
     vec3 reflected=reflect(-v,n);
-    float f0=underwater ? .008 : .027;
+    float f0=mix(.027,.008,immersion);
     float fresnel=f0+(.87-f0)*fifth(1.-nv);
     float sunF=f0+(.985-f0)*fifth(1.-vh);
-    vec3 radiance=underwater ? vec3(.013,.174,.251)*(.54+.46*reflected.y) : environment(reflected,rough);
+    vec3 radiance=vec3(.013,.174,.251)*(.54+.46*reflected.y);
+    if (immersion<1.) radiance=mix(environment(reflected,rough),radiance,immersion);
     float spec=sunF*mix(ggx(nv,nl,nh,.51),ggx(nv,nl,nh,rough),wet);
     vec3 col=base*ambient*ao*(1.-fresnel);
     col+=key*visible*nl*(base*(1.-sunF)/PI+spec)*sqrt(ao);
@@ -248,8 +247,8 @@ void main() {
         plankton*=mix(1.,.185+5.2*motes,detailFade);
     }
     plankton*=.31+sm(.0,.28,abs(p.x-3.799))*.69;
-    float bloom=plankton*ignition*(1.-.92*chalk)*(underwater ? 1.23 : .39+2.43*pulse);
-    col+=vec3(.067,1.19,1.42)*bloom+vec3(.013,.102,.117)*edge*ignition;
+    float bloom=plankton*ignition*(1.-.92*chalk)*mix(.036+.12*pulse,.38,immersion);
+    col+=vec3(.42,1.11,1.22)*bloom+vec3(.009,.043,.051)*edge*ignition*immersion;
 
     if (close>0.) {
         vec4 skin=textureLod(grain,vec3(p.x*3.1,p.y*14.7,p.z*6.9)+.057*(pore.zyx-.5),0.);
@@ -265,18 +264,18 @@ void main() {
         droplets+=.32*(fine.xy-.5);
         vec4 seed=textureLod(noiseField,(floor(droplets)+.5)/256.,0.);
         vec2 local=fract(droplets)-.5-.62*(seed.xy-.5);
-        float radius=.052+.137*sm(.46,.76,seed.b);
+        local.y*=.93-.31*sq(seed.z);
+        local.x+=.085*local.y;
+        float radius=.044+.157*sm(.46,.76,seed.b);
         vec2 center=local/radius;
         float r=length(center);
-        float mask=sm(.421,.648,seed.a)*sm(1.06,.72,r)*dropArea;
+        float mask=sm(.47,.73,seed.a)*sm(1.06,.72,r)*dropArea*(.31+.69*film.b);
         float shine=exp(-sq(4.7*length(center-vec2(-.37,.41))));
         float rim=exp(-sq(8.1*(r-.74)))*sm(-.28,-.79,center.y);
-        col+=mask*(vec3(.91,.93,1.)*(shine+.21*rim)-.52*col);
+        col+=mask*(vec3(.91,.93,1.)*(shine+.37*rim)-.61*col);
     }
-    if (underwater) {
-        col+=vec3(.031,.184,.21)*edge*(.35+.65*wrap);
-        col+=vec3(.052,.174,.183)*shafts*sm(-.18,.78,n.y)*(.58+.42*mid.w);
-        col=seaFog(col,-v,d*.23);
-    } else col=air(col,world,-v,d*.51);
+    vec3 glow=vec3(.031,.184,.21)*edge*(.35+.65*wrap);
+    glow+=vec3(.11,.32,.31)*shafts*sm(-.18,.78,n.y)*(.58+.42*mid.w);
+    col=mix(air(col,world,-v,d*.51),seaFog(col+glow,-v,d*.23),immersion);
     frag=vec4(clamp(col,vec3(0.),vec3(15.)),1.);
 }

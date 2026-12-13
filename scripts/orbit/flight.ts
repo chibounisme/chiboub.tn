@@ -1,60 +1,102 @@
 import type { Matrix4, PerspectiveCamera, Vector2 } from 'three';
-import { CubicInterpolant, MathUtils, Vector3 } from 'three';
-import { ease } from './motion.ts';
+import { MathUtils, Vector3 } from 'three';
+import { ease, LENGTH } from './motion.ts';
 
+// Natural cubic splines keep acceleration continuous across unevenly spaced cues.
 function track(keys: number[][]) {
-  return new CubicInterpolant(
-    Float32Array.from(keys, (row) => row[0]!),
-    new Float32Array(keys.flatMap((row) => row.slice(1))),
-    keys[0]!.length - 1,
-  );
+  const last = keys.length - 1;
+  const times = keys.map((key) => key[0]!);
+  const values = keys.map((key) => key.slice(1));
+  const result = new Float64Array(values[0]!.length);
+  const curvature = keys.map(() => new Float64Array(result.length));
+  const upper = new Float64Array(keys.length);
+  for (let i = 1; i < last; i++) {
+    const left = times[i]! - times[i - 1]!;
+    const right = times[i + 1]! - times[i]!;
+    const pivot = 2 * (left + right) - left * upper[i - 1]!;
+    upper[i] = right / pivot;
+    for (let j = 0; j < result.length; j++) {
+      const a = (values[i]![j]! - values[i - 1]![j]!) / left;
+      const b = (values[i + 1]![j]! - values[i]![j]!) / right;
+      curvature[i]![j] = (6 * (b - a) - left * curvature[i - 1]![j]!) / pivot;
+    }
+  }
+  for (let i = last - 1; i > 0; i--) {
+    for (let j = 0; j < result.length; j++) {
+      curvature[i]![j] = curvature[i]![j]! - upper[i]! * curvature[i + 1]![j]!;
+    }
+  }
+  return (time: number) => {
+    const t = MathUtils.clamp(time, times[0]!, times[last]!);
+    let i = 1;
+    while (i < last && times[i]! < t) i++;
+    const h = times[i]! - times[i - 1]!;
+    const b = (t - times[i - 1]!) / h;
+    const a = 1 - b;
+    for (let j = 0; j < result.length; j++) {
+      const bend = (a ** 3 - a) * curvature[i - 1]![j]! + (b ** 3 - b) * curvature[i]![j]!;
+      result[j] = a * values[i - 1]![j]! + b * values[i]![j]! + h * h / 6 * bend;
+    }
+    return result;
+  };
 }
 
 const timeline = track([
   [0, 0],
-  [4.8, 1.55],
-  [7.2, 2.76352],
-  [9.6, 4.35],
-  [12, 5.5],
-  [12.9, 5.88],
-  [14.4, 6.56],
-  [16.8, 8.04],
-  [19.2, 9.34],
-  [21.6, 10.39],
-  [22.8, 10.85],
-  [24.6, 11.7],
-  [26.4, 12.684],
-  [27.6, 13.43],
-  [29.4, 14.424],
-  [33.6, 16.95],
-  [34.2, 17.27],
-  [38.4, 18.92],
-  [40.2, 19.689],
-  [41.4, 20.226],
-  [41.7, 20.4],
-  [43.2, 21.15],
-  [43.8, 21.49],
-  [45.6, 22.67],
-  [46.8, 23.46],
-  [48, 23.8],
-  [49.2, 24.21],
-  [50.4, 25.1],
-  [52.8, 26.75],
-  [55.2, 28.3],
-  [60, 30],
+  [5.4, 1.55],
+  [9.1, 2.84],
+  [13.45, 4.31],
+  [16.6, 5.5],
+  [18, 5.88],
+  [19.6, 6.56],
+  [22.5, 8.2],
+  [24.75, 9.34],
+  [27.25, 10.39],
+  [28.5, 10.85],
+  [31.05, 11.7],
+  [32.72, 12.32],
+  [33.35, 12.6],
+  [34.25, 13.43],
+  [35.35, 14.45],
+  [38.25, 16.95],
+  [39, 17.27],
+  [42.05, 18.92],
+  [43.1, 19.69],
+  [43.64, 20.23],
+  [43.88, 20.4],
+  [44.74, 21.15],
+  [45.38, 21.49],
+  [47.91, 22.67],
+  [50.01, 23.46],
+  [51.6, 23.8],
+  [53.35, 24.21],
+  [55.78, 25.1],
+  [59.4, 26.75],
+  [63.5, 28.3],
+  [LENGTH, 30],
 ]);
 
-const swell = track([
-  [0, 0],
-  [8, 8],
-  [11.9, 11.5],
-  [13.55, 12.83],
-  [15, 13.61],
-  [17.7, 14.25],
-  [18.8, 14.7],
-  [20.32, 15.78],
-  [21.43, 16.92],
-  [30, 25.49],
+// Physical seconds from the apex. The close-up stretches the middle of the arc.
+const breachTime = track([
+  [0, -14.41],
+  [11.7, -2.71],
+  [12.6, -1.78],
+  [13.43, -0.96],
+  [13.9, -0.629],
+  [14.5, -0.405],
+  [15.4, -0.208],
+  [16.95, -0.029],
+  [17.27, 0],
+  [18, 0.117],
+  [18.92, 0.4],
+  [19.69, 0.645],
+  [20.23, 0.84],
+  [20.4, 0.92],
+  [21, 1.22],
+  [21.49, 1.49],
+  [22.67, 2.29],
+  [24, 3.53],
+  [30, 9.53],
 ]);
 
 const spark = track([
@@ -79,8 +121,8 @@ const spark = track([
 const flight = track([
   [0, -9.6, 9, 302, 2.5, 6, 247, -2, 43],
   [1.3, -5, 7.5, 246, 4.1, 5, 199, 1, 45],
-  [2, -1.2, 6.3, 216, 1.5, 6.7, 179, 1, 47],
-  [2.53, -0.6, 6.5, 191, -1.4, 7, 158, -2, 49],
+  [2, -1.2, 7.02, 216, 1.5, 6.7, 179, 1, 47],
+  [2.53, -0.6, 7.25, 191, -1.4, 7, 158, -2, 49],
   [3.15, 0.9, 9, 162, -1.7, 7.6, 128, -4, 52],
   [3.6, -0.2, 13.5, 141, 5.3, 10.7, 103, -1, 54],
   [4.04, -2.3, 16.1, 121, 14, 13.8, 84.3, 3, 54],
@@ -94,32 +136,32 @@ const flight = track([
   [7.25, 1.6, 15.35, 67.4, 0.45, 20.24, 32.2, 3, 53],
   [7.9, -2.1, 5.49, 65.21, 2.4, 6.2, 32, 2, 53],
   [8.2, -2.8, 2.95, 63.4, 2.4, 3.7, 32, 0, 54],
-  [8.74, -2.5, 2.57, 59.18, 3.7, 3.86, 34, -3, 54],
-  [9.1, -2.14, 3.1, 54.8, 5.44, 5.85, 35, -4, 53],
-  [9.34, -1.75, 4.11, 51.4, 6.8, 7.28, 32.2, -1, 53],
-  [9.65, -2.2, 5.58, 46.5, 3.42, 6.34, 25.6, 1, 60],
-  [9.98, -2.6, 8.2, 42, -0.43, 5.46, 20.6, 2, 64],
-  [10.39, -2.43, 15.17, 37.34, -1.55, 3.34, 17.5, 0, 60],
-  [10.85, -2.8, 21.71, 33.6, -2.37, -1.25, 22.9, -8, 52],
-  [11.29, -4.2, 21, 30.7, -3.18, -2.2, 18.5, -7, 47],
-  [11.7, -5.3, 13.74, 25.4, -4.37, -1.38, 10, -1, 48],
-  [12.03, -5.7, 7.78, 21.9, -4.32, 0.28, 3.4, 2, 46],
-  [12.3, -5.33, 4.1, 19.5, -3.5, 1.3, 0.5, 1, 41],
-  [12.8, -5.76, 2.5, 16.9, -2.84, 2.38, 0, -1, 37],
-  [13.5, -5.42, 2.4, 15.8, -2.09, 4.32, 0, -2, 44],
-  [14.5, -3.5, 3.2, 16, -1.03, 6.35, 0, 1, 51],
-  [15.4, -0.96, 4.2, 16.5, 0.09, 7.04, 0, 2, 51],
-  [16.3, 2.04, 5, 16, 0.74, 7.65, 0, 0, 48],
-  [16.95, 4.41, 5.6, 14.8, 1.54, 7.94, 0, -2, 45],
-  [17.55, 6.1, 2.32, 16.5, 2.13, 7.01, 0, -2, 49],
-  [18.23, 8.3, 3.38, 14.7, 2.74, 6.88, 0, 0, 47],
-  [18.92, 8.1, 5.11, 13.3, 3.13, 6.02, 0, 3, 45],
-  [19.69, 4.4, 6.42, 16.6, 4.25, 3.82, 0, 1, 45],
-  [20.23, 0.48, 6.88, 19.9, 4.82, 2.27, 0, 0, 41],
-  [21.15, -0.88, 7.16, 20.45, 5.46, 2.24, 0, -1, 44],
+  [8.74, -2.5, 2.15, 59.18, 3.05, 3.47, 34, -3, 54],
+  [9.1, -2.42, 2.26, 54.8, 3.5, 4.23, 35, -3, 54.5],
+  [9.34, -2.62, 2.74, 51.4, 3.65, 4.59, 32.2, -1.4, 56],
+  [9.65, -3.05, 4.42, 46.5, 2.81, 4.69, 25.6, 0.8, 59],
+  [9.98, -3.24, 8.1, 42, 0.03, 3.56, 20.6, 1, 60.6],
+  [10.39, -2.43, 15.17, 37.34, -1.55, 0.14, 17.5, -1.5, 58],
+  [10.85, -2.8, 21.71, 33.6, -2.37, -1.25, 20.8, -6, 52.5],
+  [11.29, -4.2, 21, 30.7, -3.18, -2.2, 16.8, -5, 49],
+  [11.7, -5.3, 13.74, 25.4, -4.37, -1.14, 8, -1, 47.5],
+  [12.03, -5.7, 7.78, 21.9, -4.32, -0.54, 3.4, 1.5, 45],
+  [12.3, -5.33, 4.1, 19.5, -3.5, 0.64, 0.5, 1, 42.5],
+  [12.8, -5.76, 2.5, 16.9, -2.84, 2.38, 0, -1, 40],
+  [13.5, -5.42, 2.4, 15.8, -2.09, 4.13, 0, -2, 44],
+  [14.5, -3.5, 3.2, 16, -1.03, 4.93, 0, 1, 48],
+  [15.4, -0.96, 4.2, 16.5, 0.09, 5.18, 0, 2, 49],
+  [16.3, 2.04, 5, 16, 0.74, 5.45, 0, 0, 48],
+  [16.95, 4.41, 5.6, 14.8, 1.54, 5.59, 0, -2, 45],
+  [17.55, 6.1, 2.32, 16.5, 2.13, 4.72, 0, -2, 49],
+  [18.23, 8.3, 3.38, 14.7, 2.74, 4.51, 0, 0, 47],
+  [18.92, 7.5, 5.06, 14, 3.2, 3.69, 0, 3, 46],
+  [19.69, 4.36, 6, 16.7, 4.35, 2.57, 0, 1, 45],
+  [20.23, 1.89, 6.48, 18.3, 4.95, 1.85, 0, 0, 44],
+  [21.15, -0.88, 7.16, 20.45, 5.46, 2.24, 0, -1, 46],
   [21.75, -1.95, 7.49, 19.4, 5.43, 3.61, 0, -2, 50],
-  [22.67, -1.33, 6.52, 15.6, 4.96, 2.46, 0.7, -4, 59],
-  [23.24, 0.1, 4.42, 11.8, 4.37, 0.72, 0.4, -6, 63],
+  [22.67, -1.33, 6.91, 15.6, 5.31, 0.03, 0.7, -4, 59],
+  [23.24, 0.1, 4.67, 11.8, 5.1, -1.49, 0.4, -6, 63],
   [23.8, 2.25, 0.524, 6.86, 4.34, -1.956, -3.1, -5, 65],
   [24.37, 3.68, -4.59, 3.73, 6.26, -3.54, -4.6, -8, 67],
   [25.2, 4.74, -8.14, 2.13, 8.28, -2.32, -8.4, -7, 62],
@@ -130,15 +172,29 @@ const flight = track([
 ]);
 
 export function worldTime(seconds: number) {
-  return timeline.evaluate(seconds)[0]!;
+  return timeline(seconds)[0]!;
 }
 
-export function waveTime(t: number) {
-  return swell.evaluate(t)[0]!;
+export function waveTime(seconds: number) {
+  return 9.75 + 0.225 * seconds;
+}
+
+export function sprayTime(t: number) {
+  return 13.9 + breachTime(t)[0]!;
+}
+
+export function breachOffset(t: number, root: Vector3, translation: Vector3) {
+  const time = breachTime(t)[0]!;
+  const air = MathUtils.clamp(time, -0.74, 0.92);
+  const drag = Math.max(0, time - air);
+  const y = 4.72 - 4.905 * air * air - 9.81 * air * (time - air) / (1 + 1.74 * drag);
+  const x = 1.12 + 4.25 * (time - drag + drag / (1 + 3 * drag));
+  const blend = smooth(12.65, 13.87, t) * smooth(22.38, 20.94, t);
+  translation.set(x - root.x, y - root.y, 0).multiplyScalar(blend);
 }
 
 export function guide(t: number, target: Vector3) {
-  return target.fromArray(spark.evaluate(t));
+  return target.fromArray(spark(t));
 }
 
 function smooth(start: number, end: number, t: number) {
@@ -155,24 +211,24 @@ const up = new Vector3(0, 1, 0);
 
 export function aim(camera: PerspectiveCamera, t: number, aspect: number, head: Matrix4, look: Vector2) {
   const portrait = ease(1.68, 0.56, aspect);
-  const path = flight.evaluate(t);
+  const path = flight(t);
   const eye = camera.position.fromArray(path);
   target.fromArray(path, 3);
-  const breach = smooth(11.68, 14.35, t) * smooth(23.43, 21.65, t);
-  const swim = smooth(23.90, 25.18, t) * smooth(29.18, 27.21, t);
+  const breach = smooth(11.52, 14.52, t) * smooth(23.43, 21.65, t);
+  const swim = smooth(24.05, 25.81, t) * smooth(29.25, 26.9, t);
   const dive = smooth(21.77, 23.8, t) * smooth(25.14, 24.22, t);
   const drift = smooth(24, 25.31, t) * smooth(28.21, 27.02, t);
   let bank = path[6]!;
-  let fov = path[7]! + portrait * (21 + 13 * breach + 19.4 * swim + 10 * dive);
-  eye.addScaledVector(delta.subVectors(eye, target), portrait * (0.28 * breach + 0.224 * swim));
+  let fov = path[7]! + portrait * (21 + 5 * breach + 9 * swim + 4 * dive * (1 - swim));
+  eye.addScaledVector(delta.subVectors(eye, target), portrait * (0.404 * breach + 0.393 * swim));
 
   // Follow the moving head joint, keeping the rate of magnification smooth.
-  const close = smooth(14.43, 17.20, t) * smooth(19.18, 17.38, t);
+  const close = smooth(14.04, 17.2, t) * smooth(19.54, 17.30, t);
   if (close > 0) {
     center.set(3.799, 0.276, 1.29004).applyMatrix4(head);
     const u = 0.5 + 0.67 * Math.tanh((t - 17.25) * 3.04);
     offset.set(-0.11 + 0.37 * u, 0.073 - 0.132 * u, 1.39 - 0.38 * u);
-    const near = offset.length();
+    const near = offset.length() * (1 - 0.19 * portrait);
     offset.transformDirection(head);
     focus.set(-0.042 + 0.075 * u, -0.008 + 0.006 * u, 0);
     const span = focus.length();
@@ -182,10 +238,10 @@ export function aim(camera: PerspectiveCamera, t: number, aspect: number, head: 
     eye.sub(center).normalize().lerp(offset, close).setLength(distance).add(center);
     target.sub(center).divideScalar(wide).lerp(focus, close).multiplyScalar(distance).add(center);
     bank = MathUtils.lerp(bank, -6 + 4 * u, close);
-    fov = MathUtils.lerp(fov, 27.5 - 6 * u + 6 * portrait, close);
+    fov = MathUtils.lerp(fov, 27.5 - 5 * u + 13 * portrait, close);
   }
-  const apex = smooth(17.6, 18.97, t) * smooth(21.90, 19.10, t);
-  eye.addScaledVector(delta.subVectors(eye, target), portrait * 0.231 * apex);
+  const apex = smooth(17.6, 19.27, t) * smooth(22.34, 19.60, t);
+  eye.addScaledVector(delta.subVectors(eye, target), portrait * 0.325 * apex);
   target.sub(eye).applyAxisAngle(up, portrait * (0.089 * drift - 0.124 * dive)).add(eye);
 
   const span = Math.min(1, eye.distanceTo(target) / 12);

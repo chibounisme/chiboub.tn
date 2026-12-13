@@ -14,7 +14,7 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
         <meta name="color-scheme" content="dark" />
         <meta name="robots" content="noindex,nofollow" />
         <title>Reverse Tide</title>
-        <meta name="description" content="A one-minute flight from a solar eclipse to an ocean that rises into the sky." />
+        <meta name="description" content="Fly from an eclipse through island towers and dive alongside a humpback whale." />
         <link rel="canonical" href={url} />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="stylesheet" href={css} />
@@ -24,14 +24,18 @@ export default function OrbitPage({ url, script, css }: OrbitProps) {
         <main id="orbit" data-state="loading" aria-label="Reverse Tide">
           <canvas
             role="img"
-            aria-label="An eclipse opens onto a flight through sea cliffs and underwater with a humpback whale. Drag to look around. Tap for sound or to replay after the flight ends. Contains motion and lightning."
+            aria-label="A flight from an eclipse through sea cliffs and underwater with a humpback whale. Drag to look around. Space pauses or resumes. M toggles sound. Tap to replay after the flight ends."
           />
           <div id="curtain">
-            <div id="beacon" aria-hidden="true" />
             <div id="caption">
               <h1>Reverse Tide</h1>
-              <p id="status" role="status">Loading</p>
-              <button type="button" id="start" hidden>Play</button>
+              <p id="notice">1:09 · Contains motion and lightning</p>
+              <div id="choices">
+                <p id="status" role="status">Loading the scene</p>
+                <span id="download" aria-hidden="true" />
+                <button type="button" id="start" aria-describedby="notice" hidden>Play with sound</button>
+                <button type="button" id="silent" aria-describedby="notice" hidden>Play muted</button>
+              </div>
             </div>
           </div>
           <div id="controls" role="group" aria-label="Flight controls" hidden>

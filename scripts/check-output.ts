@@ -2,6 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { parse, type DefaultTreeAdapterMap } from 'parse5';
+import { checkImageBudget } from './image-budget.ts';
 
 const origin = 'https://chiboub.tn';
 const maxCssBytes = 32 * 1024;
@@ -30,7 +31,8 @@ export async function checkOutput(root: string, orbit?: { file: string; assets?:
     }
   }
   const referenced = new Set<string>();
-  let cssBytes = 0;
+  const resources = new Map<string, string[]>();
+  const text = new Map<string, string>();
 
   function reference(raw: string, from: string, resource: boolean) {
     const url = new URL(raw, `${origin}/${from}`);
@@ -42,6 +44,11 @@ export async function checkOutput(root: string, orbit?: { file: string; assets?:
     const target = files.has(path) ? path : join(path, 'index.html');
     if (!files.has(target)) throw new Error(`Missing local target in ${from}: ${raw}`);
     referenced.add(target);
+    if (resource) {
+      const assets = resources.get(from) ?? [];
+      assets.push(target);
+      resources.set(from, assets);
+    }
   }
 
   function cssReferences(css: string, from: string) {
@@ -62,21 +69,18 @@ export async function checkOutput(root: string, orbit?: { file: string; assets?:
   }
   for (const file of files) {
     const extension = extname(file).toLowerCase();
-    const animation = ['.glb', '.mp3', '.js'].includes(extension) && orbit?.assets?.includes(file);
+    const animation = ['.glb', '.bin', '.mp3', '.js'].includes(extension) && orbit?.assets?.includes(file);
     if (!animation && file !== orbit?.file && !infrastructure.has(file) && !allowedExtensions.has(extension)) {
       throw new Error(`Unexpected published file: ${file}`);
     }
+    if (!['.html', '.svg', '.css'].includes(extension)) continue;
+    const content = await readFile(join(root, file), 'utf8');
+    text.set(file, content);
     if (extension === '.css') {
-      const css = await readFile(join(root, file), 'utf8');
-      cssBytes += Buffer.byteLength(css);
-      cssReferences(css, file);
+      cssReferences(content, file);
+      continue;
     }
-    if (extension !== '.html' && extension !== '.svg') continue;
-    const html = await readFile(join(root, file), 'utf8');
-    if (gzipSync(html).byteLength > maxHtmlGzipBytes) {
-      throw new Error(`HTML budget exceeded: ${file} exceeds 64 KiB gzip`);
-    }
-    for (const element of elements(parse(html))) {
+    for (const element of elements(parse(content))) {
       const attrs = Object.fromEntries(element.attrs.map(({ name, value }) => [name, value]));
       const tag = element.tagName;
       const orbitScript = file === 'orbit/index.html' && orbit && attrs.src === '/' + orbit.file &&
@@ -120,11 +124,30 @@ export async function checkOutput(root: string, orbit?: { file: string; assets?:
       }
     }
   }
+  // Only resources used exclusively by Orbit are exempt from page weight checks.
+  const flight = new Set(['orbit/index.html']);
+  const site = new Set([...files].filter((file) => file.endsWith('.html') && !flight.has(file)));
+  for (const group of [flight, site]) {
+    for (const page of group) {
+      for (const asset of resources.get(page) ?? []) group.add(asset);
+    }
+  }
+  let cssBytes = 0;
+  for (const file of files) {
+    if (flight.has(file) && !site.has(file)) continue;
+    await checkImageBudget(root, file);
+    const content = text.get(file);
+    if (content === undefined) continue;
+    if (extname(file).toLowerCase() === '.css') cssBytes += Buffer.byteLength(content);
+    else if (gzipSync(content).byteLength > maxHtmlGzipBytes) {
+      throw new Error(`HTML budget exceeded: ${file} exceeds 64 KiB gzip`);
+    }
+  }
   if (cssBytes > maxCssBytes) throw new Error(`CSS budget exceeded: ${cssBytes} bytes; limit is ${maxCssBytes}`);
   for (const file of files) {
     if (!infrastructure.has(file) && extname(file) !== '.html' && !referenced.has(file)) {
       throw new Error(`Unreferenced published asset: ${file}`);
     }
   }
-  console.log(`Validated ${files.size} output files; CSS ${(cssBytes / 1024).toFixed(1)} KiB / 32 KiB.`);
+  console.log(`Validated ${files.size} output files; CSS outside Orbit ${(cssBytes / 1024).toFixed(1)} KiB / 32 KiB.`);
 }
