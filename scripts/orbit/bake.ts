@@ -3,52 +3,40 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Matrix3, type Matrix4, type Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { Matrix3, type Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { grid, islands, landmarks, placement, sun } from './geometry.ts';
+import { grid, islands, placement, sun } from './geometry.ts';
 
 const source = readFileSync(new URL('./media/archipelago.glb', import.meta.url));
 const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   .register(() => ({ name: 'geometry', loadMaterial: () => Promise.resolve(new MeshBasicMaterial()) }))
   .parseAsync(new Uint8Array(source).buffer, '');
-scene.updateMatrixWorld();
 
 const blocks: Float32Array[] = [];
 const receivers: number[] = [];
 const point = new Vector3();
 const normal = new Vector3();
 
-function collect(mesh: Mesh, matrix: Matrix4) {
-  const { position, normal: normals, _metal: material } = mesh.geometry.attributes;
-  const indices = mesh.geometry.index!;
-  const triangles = new Float32Array(indices.count / 3 * 10);
-  let offset = 0;
-  for (let i = 0; i < indices.count; i += 3) {
-    const id = material?.getX(indices.getX(i)) ?? -1;
-    if (id === 5) continue; // The dial moves.
-    for (let corner = 0; corner < 3; corner++) {
-      point.fromBufferAttribute(position!, indices.getX(i + corner)).applyMatrix4(matrix).toArray(triangles, offset);
-      offset += 3;
-    }
-    triangles[offset++] = id;
-  }
-  blocks.push(triangles.subarray(0, offset));
-  const normalMatrix = new Matrix3().getNormalMatrix(matrix);
-  for (let i = 0; i < position!.count; i++) {
-    point.fromBufferAttribute(position!, i).applyMatrix4(matrix);
-    normal.fromBufferAttribute(normals!, i).applyNormalMatrix(normalMatrix);
-    receivers.push(point.x, point.y, point.z, normal.x, normal.y, normal.z);
-  }
-}
-
-for (const name of landmarks) {
-  const mesh = scene.getObjectByName(name) as Mesh;
-  collect(mesh, mesh.matrixWorld);
-}
 for (const name of islands) {
   const mesh = scene.getObjectByName(name) as Mesh;
-  for (const row of mesh.userData.instances as number[][]) collect(mesh, placement(row));
+  const positions = mesh.geometry.getAttribute('position');
+  const normals = mesh.geometry.getAttribute('normal');
+  const indices = mesh.geometry.index!;
+  for (const row of mesh.userData.instances as number[][]) {
+    const matrix = placement(row);
+    const triangles = new Float32Array(indices.count * 3);
+    for (let i = 0; i < indices.count; i++) {
+      point.fromBufferAttribute(positions, indices.getX(i)).applyMatrix4(matrix).toArray(triangles, i * 3);
+    }
+    blocks.push(triangles);
+    const normalMatrix = new Matrix3().getNormalMatrix(matrix);
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i).applyMatrix4(matrix);
+      normal.fromBufferAttribute(normals, i).applyNormalMatrix(normalMatrix);
+      receivers.push(point.x, point.y, point.z, normal.x, normal.y, normal.z);
+    }
+  }
 }
 
 const { width, height, depth, pitch, centerZ } = grid;
@@ -64,7 +52,7 @@ for (let z = 0; z < depth; z++) {
   }
 }
 
-const count = blocks.reduce((sum, block) => sum + block.length / 10, 0);
+const count = blocks.reduce((sum, block) => sum + block.length / 9, 0);
 const header = new Float32Array(sun.toArray());
 const sizes = new Uint32Array([count, receivers.length / 6]);
 const sky = readFileSync(new URL('./sky.rgb', import.meta.url));
