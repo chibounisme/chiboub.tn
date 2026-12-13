@@ -14,7 +14,7 @@ vec4 evolve(ivec2 cell,int band,int size){
     ivec2 offset=ivec2(0,band*size);
     vec4 a=texelFetch(spectrum,cell+offset,0);
     vec4 b=texelFetch(spectrum,(size-cell)%size+offset,0);
-    float angle=a.z*swellTime;
+    float angle=a.z*t;
     vec2 phase=vec2(cos(angle),-sin(angle));
     vec2 h=.5*(multiply(a.xy,phase)+multiply(b.xy,phase)*vec2(1.,-1.));
     vec2 dir=vec2((cell+size/2)%size-size/2)*(2.*PI/wavePeriods[band])*a.w;

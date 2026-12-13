@@ -20,7 +20,7 @@ Vec cross(Vec a, Vec b) {
 }
 Vec unit(Vec v) { return v * (1.f / std::sqrt(std::max(1e-20f, dot(v,v)))); }
 
-struct Triangle { Vec a, b, c; float material; };
+struct Triangle { Vec a, b, c; };
 struct Surface { Vec point, normal; };
 struct Node {
     Vec lo{1e8f,1e8f,1e8f}, hi{-1e8f,-1e8f,-1e8f};
@@ -28,14 +28,17 @@ struct Node {
 };
 std::vector<Triangle> mesh;
 std::vector<Node> tree;
-Vec sun;
+Vec sun, skyAxis;
 std::array<uint8_t, 3> panorama[128][256];
 
 Vec environment(Vec d) {
     float mu = std::max(0.f,dot(d,sun));
     if (d[1] < 0) return {.004f,.022f,.039f};
-    int x = int(256.f*(std::atan2(d[0],-d[2])/6.2831853f+.565f)) & 255;
-    int y = int(128.f*(.5f-.211f*std::asin(std::min(1.f,d[1]))));
+    float r = std::sqrt(d[0]*d[0]+d[2]*d[2]);
+    float side = d[2]*skyAxis[0]-d[0]*skyAxis[2];
+    float a = std::atan2(5.4f*side, std::max(1e-7f,r+dot(d,skyAxis)));
+    int x = int(128.f+256.f*a/3.14159265f) & 255;
+    int y = std::min(127,int(256.f*std::atan2(r,2.86f*d[1])/3.14159265f));
     const auto& rgb = panorama[y][x];
     Vec c = Vec{float(rgb[0]),float(rgb[1]),float(rgb[2])}*(1.f/255.f);
     return c*c*c*c*12.f*(Vec{.31f,.41f,.49f}+Vec{.79f,.41f,.148f}*std::pow(mu,14.f));
@@ -164,13 +167,8 @@ Pixel integrate(Surface surface, uint32_t seed) {
             Vec n = unit(cross(tri.b-tri.a,tri.c-tri.a));
             if (dot(n,d) > 0) n = n*-1;
             p = p + d*ray.limit + n*.008f;
-            int id = int(tri.material);
-            if (id == 4 || id == 10) light = light + weight*Vec{.83f,.34f,.08f};
             if (bounce == 5) break;
-            Vec albedo = id < 0 ? Vec{.14f,.17f,.18f} : Vec{.18f,.105f,.056f};
-            if (id == 3 || id == 8) albedo = {.28f,.25f,.2f};
-            if (id == 1 || id == 2 || id == 11) albedo = {.025f,.05f,.064f};
-            weight = weight*albedo;
+            weight = weight*Vec{.14f,.17f,.18f};
             float cosine = dot(n,sun);
             if (cosine > 0) {
                 Ray shadow(p,sun);
@@ -199,6 +197,7 @@ int main() {
     uint32_t sizes[2];
     if (!std::fread(&sun,sizeof(Vec),1,stdin) || !std::fread(sizes,sizeof(sizes),1,stdin)) return 1;
     if (!sizes[0] || !sizes[1] || sizes[0] > std::numeric_limits<int>::max()) return 1;
+    skyAxis = unit({sun[0],0,sun[2]});
     if (std::fread(panorama,sizeof(panorama),1,stdin) != 1) return 1;
     std::vector<Surface> surfaces;
     if (!readRecords(mesh,sizes[0]) || !readRecords(surfaces,sizes[1])) return 1;

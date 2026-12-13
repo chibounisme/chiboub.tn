@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { guide, sprayTime } from './flight.ts';
 
 export const islands = ['Basalt', 'Spire', 'Reef', 'Island', 'Stack'];
-export const landmarks = ['Arch', 'Palace', 'Citadel', 'Beacon'] as const;
 export const sun = new THREE.Vector3(0.224, 0.115, -1).normalize();
-export const grid = { width: 64, height: 32, depth: 176, pitch: 2, centerZ: 128 };
+export const refracted = new THREE.Vector3(sun.x / 1.333, 0, sun.z / 1.333);
+refracted.y = Math.sqrt(1 - refracted.lengthSq());
+export const grid = { width: 64, height: 16, depth: 84, pitch: 2, centerZ: 20 };
 
 export function placement(row: number[]) {
   const transform = new THREE.Object3D();
@@ -110,58 +110,6 @@ export function instances(source: THREE.BufferGeometry, rows: number[][], a: str
   return geometry;
 }
 
-export function jellyfish(swarm: number[][]) {
-  const points = [];
-  const indices = [];
-  for (let k = 28; k >= 0; k--) {
-    const strands = k > 24 ? 10 : 2;
-    const cols = k === 0 ? 97 : strands;
-    const rows = k === 0 ? 31 : 41;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        const i = points.length / 3;
-        points.push(x / (cols - 1), y / (rows - 1), k);
-        if (x && y) indices.push(i - cols - 1, i - 1, i - cols, i - cols, i - 1, i);
-      }
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  geometry.setIndex(indices);
-  return instances(geometry, swarm, 'body', 'drift');
-}
-
-export function school() {
-  const random = randomSequence();
-  return Array.from({ length: 94 }, () => [
-    4.92 * (random() - 0.5), 1.48 * (random() - 0.5), 1.24 * (random() - 0.5),
-    0.9 + random() * 0.42, random() * Math.PI * 2, 0, 0, 0,
-  ]);
-}
-
-export function flock() {
-  const random = randomSequence();
-  return [
-    [2.2, 11.82, 211, -7.85, 1.65, -4.65, 1],
-    [6.5, 18.1, 94.3, -7.45, 1.78, -6.31, 4.8],
-    [-0.1, 37.4, 66.4, 8.92, -3.21, -3.5, 6.56],
-  ].flatMap(([x, y, z, ...flight]) => Array.from({ length: 4 }, (_, i) => [
-    x! + (i ? random() * 9 - 5 : 0), y! + (i ? random() * 4 : 0), z! - i * 1.48,
-    0.87 + random() * 0.26, ...flight,
-  ]));
-}
-
-export function trail(count: number) {
-  const point = new THREE.Vector3();
-  const positions = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    guide(0.48 + 4.83 * i / count, point).toArray(positions, i * 3);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  return geo;
-}
-
 export function droplets(count: number) {
   const random = randomSequence();
   const geometry = new THREE.BufferGeometry();
@@ -170,54 +118,97 @@ export function droplets(count: number) {
   return geometry;
 }
 
+export function whaleParticles(whale: THREE.SkinnedMesh, pose: (time: number) => void) {
+  const plume = droplets(64 * 96);
+  const particles = droplets(20000);
+  const origin = new THREE.Vector3();
+  const { bones } = whale.skeleton;
+  for (const [points, perFrame] of [[plume, 96], [particles, 24]] as const) {
+    const sources = new THREE.BufferAttribute(new Float32Array(points.getAttribute('position').count * 4), 4);
+    const air = points === plume;
+    // Unassigned underwater particles drift freely. The rest detach from the fin or fluke.
+    for (let i = 0; i < 64; i++) {
+      const time = air ? 2 + 0.48 * (i / 63) ** 1.4 : 29.6 + 0.136 * i;
+      pose(time);
+      if (!air) {
+        if (i < 36) origin.set(1.12, -1.94, 4.02).applyMatrix4(bones[13]!.matrixWorld);
+        else origin.set(-6.79, 0.02, 1.48).applyMatrix4(bones[9]!.matrixWorld);
+      }
+      for (let j = 0; j < perFrame; j++) {
+        if (air) origin.set(3.9, 1.018, j % 2 ? -0.095 : 0.095).applyMatrix4(bones[1]!.matrixWorld);
+        sources.setXYZW(i * perFrame + j, origin.x, origin.y, origin.z, time);
+      }
+    }
+    points.setAttribute('source', sources);
+  }
+  return { plume, particles };
+}
+
 export function runoff(whale: THREE.SkinnedMesh, pose: (time: number) => void) {
   const random = randomSequence();
-  const frames = 96;
-  const position = whale.geometry.getAttribute('position');
-  const normal = whale.geometry.getAttribute('normal');
-  const tracks = Array.from({ length: 1536 }, () => {
-    const vertex = Math.floor(random() * position.count);
-    const tip = new THREE.Vector3().fromBufferAttribute(normal, vertex)
-      .add(new THREE.Vector3().fromBufferAttribute(position, vertex));
-    return { vertex, tip, last: new THREE.Vector3(), spread: random(), previous: -1 };
+  const triangles = whale.geometry.index!;
+  const vertices = whale.geometry.getAttribute('position');
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const area = new Float64Array(triangles.count / 3);
+  let total = 0;
+  for (let i = 0; i < area.length; i++) {
+    a.fromBufferAttribute(vertices, triangles.getX(3 * i));
+    b.fromBufferAttribute(vertices, triangles.getX(3 * i + 1)).sub(a);
+    c.fromBufferAttribute(vertices, triangles.getX(3 * i + 2)).sub(a);
+    area[i] = total += b.cross(c).length();
+  }
+
+  // Stratify by area so dense facial topology doesn't starve the tail of water.
+  const density = 1536;
+  let face = 0;
+  const tracks = Array.from({ length: density }, (_, i) => {
+    const sample = (i + random()) * total / density;
+    while (area[face]! <= sample) face++;
+    const r = Math.sqrt(random());
+    const u = r * random();
+    return {
+      i: triangles.getX(3 * face), j: triangles.getX(3 * face + 1), k: triangles.getX(3 * face + 2),
+      u, v: r - u, last: new THREE.Vector3(), spread: random(), previous: -1,
+    };
   });
-  const origins = new Float32Array(frames * tracks.length * 4);
+
+  const takes = [[1, 9, 112], [25.16, 27.96, 112]] as const;
+  const origins = new Float32Array(takes.reduce((n, [, , frames]) => n + frames, 0) * density * 4);
   const speeds = new Float32Array(origins.length);
   const segments: number[] = [];
   const point = new THREE.Vector3();
   const velocity = new THREE.Vector3();
-  const outward = new THREE.Vector3();
-  let prior = 0;
   let count = 0;
-  // Sample the moving skin once so each drop can detach, even on a seek or replay.
-  for (let frame = 0; frame <= frames; frame++) {
-    const phase = frame / frames;
-    const t = 12.58 + 2.18 * phase + 4.54 * phase ** 4;
-    const time = sprayTime(t);
-    pose(t);
-    for (const track of tracks) {
-      whale.getVertexPosition(track.vertex, point).applyMatrix4(whale.matrixWorld);
-      // Start in the trough. The water's depth buffer hides drops until they clear the moving surface.
-      if (frame && point.y > -1.25) {
-        velocity.subVectors(point, track.last).divideScalar(time - prior).clampLength(0, 14);
-        const fraction = random();
-        track.last.lerp(point, fraction).toArray(origins, count);
-        origins[count + 3] = THREE.MathUtils.lerp(prior, time, fraction);
-        whale.applyBoneTransform(track.vertex, outward.copy(track.tip)).applyMatrix4(whale.matrixWorld);
-        outward.sub(point).normalize();
-        velocity.addScaledVector(outward, (0.06 + 0.14 * track.spread) * velocity.length()).toArray(speeds, count);
-        speeds[count + 3] = track.spread;
-        if (track.previous >= 0 && track.spread > 0.58 && t < 15.9) segments.push(track.previous, count / 4);
-        track.previous = count / 4;
-        count += 4;
-      } else track.previous = -1;
-      track.last.copy(point);
+  for (const [start, end, frames] of takes) {
+    const step = (end - start) / frames;
+    for (let frame = 0; frame <= frames; frame++) {
+      const time = start + frame * step;
+      pose(time);
+      for (const track of tracks) {
+        whale.getVertexPosition(track.i, a).applyMatrix4(whale.matrixWorld);
+        whale.getVertexPosition(track.j, b).applyMatrix4(whale.matrixWorld).sub(a);
+        whale.getVertexPosition(track.k, c).applyMatrix4(whale.matrixWorld).sub(a);
+        point.copy(a).addScaledVector(b, track.u).addScaledVector(c, track.v);
+        if (frame && point.y > -0.75) {
+          velocity.subVectors(point, track.last).divideScalar(step).clampLength(0, 14);
+          const fraction = random();
+          track.last.lerp(point, fraction).toArray(origins, count);
+          origins[count + 3] = time - step * (1 - fraction);
+          velocity.addScaledVector(b.cross(c).normalize(), (0.06 + 0.14 * track.spread) * velocity.length()).toArray(speeds, count);
+          speeds[count + 3] = track.spread;
+          if (track.previous >= 0 && track.spread > 0.58) segments.push(track.previous, count / 4);
+          track.previous = count / 4;
+          count += 4;
+        } else track.previous = -1;
+        track.last.copy(point);
+      }
     }
-    prior = time;
   }
   const drops = new THREE.BufferGeometry();
-  drops.setAttribute('position', new THREE.BufferAttribute(origins.subarray(0, count), 4));
-  drops.setAttribute('launch', new THREE.BufferAttribute(speeds.subarray(0, count), 4));
+  drops.setAttribute('position', new THREE.BufferAttribute(origins.slice(0, count), 4));
+  drops.setAttribute('launch', new THREE.BufferAttribute(speeds.slice(0, count), 4));
   const filaments = new THREE.BufferGeometry();
   filaments.setAttribute('position', drops.getAttribute('position'));
   filaments.setAttribute('launch', drops.getAttribute('launch'));

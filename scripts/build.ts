@@ -103,7 +103,7 @@ try {
   await rm(resolve(root, 'dist'), { recursive: true, force: true });
   await rename(output, resolve(root, 'dist'));
   console.log(
-    `Generated ${paths.length} content pages, Orbit flight, About redirect, and 404 page.`,
+    `Generated ${paths.length} content pages, Orbit film, About redirect, and 404 page.`,
   );
 } finally {
   await rm(work, { recursive: true, force: true });

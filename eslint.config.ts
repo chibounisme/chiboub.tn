@@ -36,6 +36,7 @@ export default defineConfig([
     '**/node_modules/**',
     '**/.pnpm-store/**',
     'dist/**',
+    'out/**',
     'coverage/**',
     '.build/**',
     'lighthouse-reports/**',

@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { Bone, BufferGeometry, Float32BufferAttribute, Skeleton, SkinnedMesh, Uint16BufferAttribute } from 'three';
-import { runoff, wavePeriods, windSpectrum } from '../scripts/orbit/geometry.ts';
-import { sprayTime } from '../scripts/orbit/flight.ts';
+import { runoff, wavePeriods, whaleParticles, windSpectrum } from '../scripts/orbit/geometry.ts';
 
 test('both wind bands replay with zero mean height and gravity-capillary dispersion', () => {
   const { data, width, height } = windSpectrum().image;
@@ -35,37 +34,66 @@ test('both wind bands replay with zero mean height and gravity-capillary dispers
   }
 });
 
-test('runoff detaches from the moving skin in world space on the slow-motion clock', () => {
+test('the breath follows both blowholes and the bubble trail detaches from the fin then the fluke', () => {
+  const whale = new SkinnedMesh();
+  const bones = Array.from({ length: 17 }, () => new Bone());
+  whale.bind(new Skeleton(bones));
+  const { plume, particles } = whaleParticles(whale, (t) => {
+    bones.forEach((bone, i) => bone.matrixWorld.makeTranslation(t, i, 0));
+  });
+  const air = plume.getAttribute('source');
+  assert.equal(air.getW(0), 2);
+  assert.ok(Math.abs(air.getW(air.count - 1) - 2.48) < 1e-5);
+  assert.equal(air.getZ(0), -air.getZ(1));
+  assert.ok(Math.abs(air.getX(air.count - 1) - 6.38) < 1e-5);
+  const water = particles.getAttribute('source');
+  assert.ok(Math.abs(water.getY(0) - 11.06) < 1e-5);
+  assert.ok(Math.abs(water.getY(63 * 24) - 9.02) < 1e-5);
+  assert.ok(water.getW(0) < water.getW(63 * 24));
+  assert.equal(water.getW(64 * 24), 0);
+});
+
+test('runoff follows skinned surface area, motion and time without joining separate takes', () => {
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute([0, 0, 0], 3));
-  geometry.setAttribute('normal', new Float32BufferAttribute([0, 0, 1], 3));
-  geometry.setAttribute('skinIndex', new Uint16BufferAttribute([0, 0, 0, 0], 4));
-  geometry.setAttribute('skinWeight', new Float32BufferAttribute([1, 0, 0, 0], 4));
+  geometry.setAttribute('position', new Float32BufferAttribute([
+    0, 0, 0, 0, 0, 1, 1, 0, 0,
+    4, 0, 0, 4, 0, 2, 6, 0, 0,
+  ], 3));
+  geometry.setIndex([0, 1, 2, 3, 4, 5]);
+  geometry.setAttribute('skinIndex', new Uint16BufferAttribute(new Uint16Array(24), 4));
+  geometry.setAttribute('skinWeight', new Float32BufferAttribute(Array(6).fill([1, 0, 0, 0]).flat(), 4));
   const whale = new SkinnedMesh(geometry);
   const bone = new Bone();
   whale.add(bone);
   whale.bind(new Skeleton([bone]));
   const { drops, filaments } = runoff(whale, (t) => {
-    const age = sprayTime(t) - 13;
-    bone.position.set(3 * age, age, 0);
-    whale.position.z = -4;
+    bone.position.set(1.5 * t, 0.25 * t, -0.25 * t);
+    whale.position.y = -0.1;
     whale.updateMatrixWorld();
   });
   const origin = drops.getAttribute('position');
   const indices = filaments.index;
   assert.ok(indices && indices.count > 0);
-  for (let i = 0; i < indices.count; i += 64) {
-    assert.ok(origin.getW(indices.getX(i)) < origin.getW(indices.getX(i + 1)));
+  for (let i = 0; i < indices.count; i += 2) {
+    const interval = origin.getW(indices.getX(i + 1)) - origin.getW(indices.getX(i));
+    assert.ok(interval >= 0 && interval < 0.15);
   }
   const launch = drops.getAttribute('launch');
   assert.ok(origin.count > 0 && launch.count === origin.count);
-  assert.ok(origin.getY(0) < -0.75 && origin.getY(origin.count - 1) > 0);
-  for (let i = 0; i < origin.count; i += 211) {
-    assert.ok(Math.abs(origin.getX(i) - 3 * (origin.getW(i) - 13)) < 0.00001);
-    assert.ok(Math.abs(origin.getY(i) - (origin.getW(i) - 13)) < 0.00001);
-    assert.equal(origin.getZ(i), -4);
-    assert.equal(launch.getX(i), 3);
-    assert.equal(launch.getY(i), 1);
-    assert.ok(launch.getZ(i) > 0);
+  assert.ok(origin.getW(0) < 2 && origin.getW(origin.count - 1) > 27);
+  let small = 0;
+  for (let i = 0; i < origin.count; i += 11) {
+    const t = origin.getW(i);
+    const x = origin.getX(i) - 1.5 * t;
+    const z = origin.getZ(i) + 0.25 * t;
+    if (x < 2) small++;
+    assert.ok(t < 9 || t >= 25);
+    assert.ok(x >= -0.00001 && z >= -0.00001);
+    assert.ok(x + z <= 1.00001 || (x >= 3.99999 && x + z <= 6.00001));
+    assert.ok(Math.abs(origin.getY(i) - (0.25 * t - 0.1)) < 0.00001);
+    assert.equal(launch.getX(i), 1.5);
+    assert.ok(launch.getY(i) > 0.25);
+    assert.equal(launch.getZ(i), -0.25);
   }
+  assert.ok(Math.abs(small * 11 / origin.count - 0.2) < 0.005);
 });

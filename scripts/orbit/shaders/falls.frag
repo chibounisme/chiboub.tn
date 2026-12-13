@@ -1,5 +1,5 @@
 uniform highp sampler3D grain;
-uniform vec3 sprayShutter;
+uniform float sprayShutter;
 in vec3 q;
 in float sunlightFraction,level;
 flat in vec3 source,impact;
@@ -19,7 +19,7 @@ void main(){
     if(chord<=0.)discard;
 
     float glow=pow(sat(dot(ray,lightDir)),8.);
-    vec3 ambient=irradiance(q,vec3(0,1,0)).rgb+vec3(.069,.078,.091)+flash*lightBlue;
+    vec3 ambient=irradiance(q,vec3(0,1,0)).rgb+vec3(.069,.078,.091);
     vec3 key=mix(warm,vec3(1.),.31)*(.31+.78*glow)*sunlightFraction;
     float stride=chord/14.;
     vec3 scattering=vec3(0.);
@@ -30,7 +30,7 @@ void main(){
         float age=sqrt(max(0.,1.-p.y/source.y));
         vec2 local=frame*(p.xz-centerline(source,impact,age))/jetRadius(impact.y,age);
         float shutter=(float((i*5)%14)-6.5)/14.;
-        float parcel=age*flight-swellTime+.91*source.z+shutter*sprayShutter.x;
+        float parcel=age*flight-t+.91*source.z+shutter*sprayShutter;
         vec3 uvw=vec3(local*vec2(3.3,2.1),parcel*9.7);
         vec3 drift=textureLod(grain,uvw/32.,0.).rgb-.5;
         uvw+=drift*(.16+.86*age);
@@ -62,5 +62,5 @@ void main(){
     }
     float alpha=1.-through;
     if(alpha<.003)discard;
-    frag=vec4(air(scattering/alpha,q,ray,d),alpha*sm(23.8,23.51,t));
+    frag=vec4(air(scattering/alpha,q,ray,d),alpha);
 }
