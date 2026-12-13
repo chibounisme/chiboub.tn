@@ -48,24 +48,30 @@ void main(){
     float below=submersion;
     float span=min(range,mix(164.,21.,below));
     float stride=span/float(STEPS);
-    float jitter=fract(64.37*swellTime+52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    // Rotate four evenly spaced offsets per 2x2 block to break up diagonal bands.
+    vec2 quad=gl_FragCoord.xy*.5;
+    float phase=noise(floor(quad)+.5)+dot(fract(quad),vec2(.5,1.));
+    float jitter=fract(64.37*swellTime+phase);
     vec2 energy=vec2(0.);
     for(int i=0;i<STEPS;i++){
-        float d=(float(i)+jitter)*stride;
+        float u=(float(i)+jitter)/float(STEPS);
+        float d=span*smoothstep(0.,1.,u);
+        // The smoothstep derivative accounts for shorter steps at both ends of the ray.
+        float weight=6.*u*(1.-u);
         vec3 p=eye+d*dir;
         if(below<1.){
             float moisture=fbm(p.xz*.079+vec2(.091,-.023)*t);
             float fog=(.16+exp(-.117*max(0.,p.y)))*(.31+1.16*moisture);
             float visibility=sunlight(p);
             if(t>12. && t<21.5)visibility*=whaleLight(p);
-            energy.x+=visibility*fog*sm(-.47,1.13,p.y)*exp(-.009*d);
+            energy.x+=weight*visibility*fog*sm(-.47,1.13,p.y)*exp(-.009*d);
         }
         if(below>0.){
             vec2 source=surfaceLight(p);
             float focused=textureLod(causticMap,source/14.+.5,2.6).r;
             float cloud=fbm(source*.23+vec2(.07,-.16)*swellTime);
             float light=(.06+3.63*focused)*sm(.38,.71,cloud)*whaleLight(p);
-            energy.y+=light*exp(-.098*d+.074*min(0.,p.y));
+            energy.y+=weight*light*exp(-.098*d+.074*min(0.,p.y));
         }
     }
     float sun=pow(sat(dot(dir,lightDir)),14.);
