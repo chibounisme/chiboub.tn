@@ -20,7 +20,7 @@ Vec cross(Vec a, Vec b) {
 }
 Vec unit(Vec v) { return v * (1.f / std::sqrt(std::max(1e-20f, dot(v,v)))); }
 
-struct Triangle { Vec a, b, c; float material; };
+struct Triangle { Vec a, b, c; };
 struct Surface { Vec point, normal; };
 struct Node {
     Vec lo{1e8f,1e8f,1e8f}, hi{-1e8f,-1e8f,-1e8f};
@@ -164,13 +164,8 @@ Pixel integrate(Surface surface, uint32_t seed) {
             Vec n = unit(cross(tri.b-tri.a,tri.c-tri.a));
             if (dot(n,d) > 0) n = n*-1;
             p = p + d*ray.limit + n*.008f;
-            int id = int(tri.material);
-            if (id == 4 || id == 10) light = light + weight*Vec{.83f,.34f,.08f};
             if (bounce == 5) break;
-            Vec albedo = id < 0 ? Vec{.14f,.17f,.18f} : Vec{.18f,.105f,.056f};
-            if (id == 3 || id == 8) albedo = {.28f,.25f,.2f};
-            if (id == 1 || id == 2 || id == 11) albedo = {.025f,.05f,.064f};
-            weight = weight*albedo;
+            weight = weight*Vec{.14f,.17f,.18f};
             float cosine = dot(n,sun);
             if (cosine > 0) {
                 Ray shadow(p,sun);

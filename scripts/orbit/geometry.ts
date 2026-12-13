@@ -4,7 +4,7 @@ import { guide, sprayTime } from './flight.ts';
 export const islands = ['Basalt', 'Spire', 'Reef', 'Island', 'Stack'];
 export const landmarks = ['Arch', 'Palace', 'Citadel', 'Beacon'] as const;
 export const sun = new THREE.Vector3(0.224, 0.115, -1).normalize();
-export const grid = { width: 64, height: 32, depth: 176, pitch: 2, centerZ: 128 };
+export const grid = { width: 64, height: 16, depth: 84, pitch: 2, centerZ: 20 };
 
 export function placement(row: number[]) {
   const transform = new THREE.Object3D();

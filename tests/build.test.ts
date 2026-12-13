@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cp,
   mkdtemp,
@@ -12,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
-import { grid, islands, landmarks } from '../scripts/orbit/geometry.ts';
+import { grid, islands, placement, sun } from '../scripts/orbit/geometry.ts';
 
 it('builds readable pages with valid assets and removes deleted posts on rebuild', async () => {
   const project = resolve(import.meta.dirname, '..');
@@ -170,34 +171,76 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
     expect(assets.some((name) => /\.(mp4|webm|mov)$/.test(name))).toBe(false);
     const bytes = await readFile(join(root, 'dist/assets', model!));
     expect(bytes.toString('ascii', 0, 4)).toBe('glTF');
-    const gltf = bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12));
+    const jsonEnd = 20 + bytes.readUInt32LE(12);
+    const gltf = bytes.toString('utf8', 20, jsonEnd);
+    const binary = bytes.subarray(jsonEnd + 8);
+    type Span = { byteOffset: number; byteLength: number };
+    type Texture = { index: number };
     const modelData = JSON.parse(gltf) as {
-      accessors: { count: number }[];
-      meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[];
-      nodes: { name: string; mesh?: number; extras?: { swarm?: number[][]; instances?: number[][] } }[];
+      accessors: { count: number; bufferView: number }[];
+      bufferViews: (Span & { extensions?: { EXT_meshopt_compression: Span } })[];
+      meshes: { primitives: { attributes: { POSITION: number; NORMAL: number }; indices: number; material: number }[] }[];
+      nodes: { name: string; mesh?: number; extras?: { falls?: number[][]; instances?: number[][] } }[];
+      materials: { pbrMetallicRoughness: { baseColorTexture: Texture }; normalTexture: Texture; emissiveTexture: Texture }[];
+      textures: { source: number }[];
+      images: { name?: string; mimeType: string; extras: { width: number } }[];
     };
     expect(modelData).toMatchObject({
       skins: [{ joints: { length: 17 } }],
-      animations: [{ name: 'Breach' }],
+      animations: [{ name: 'Breach', channels: { length: 34 } }],
     });
-    const part = (name: string) => modelData.nodes.find((node) => node.name === name);
-    const primitive = (name: string) => modelData.meshes[part(name)!.mesh!]!.primitives[0]!;
+    expect(modelData.nodes.filter((node) => node.mesh !== undefined).map((node) => node.name).sort())
+      .toEqual([...islands, 'Fir', 'Humpback', 'Sky'].sort());
+    const part = (name: string) => modelData.nodes.find((node) => node.name === name)!;
+    const primitive = (name: string) => modelData.meshes[part(name).mesh!]!.primitives[0]!;
     const count = (name: string) => modelData.accessors[primitive(name).attributes.POSITION]!.count;
-    const staticVertices = [...landmarks, ...islands].reduce((sum, name) =>
-      sum + count(name) * (part(name)!.extras?.instances?.length ?? 1), 0);
-    const probes = grid.width * grid.height * grid.depth * 6;
+    const image = (texture: Texture) => modelData.images[modelData.textures[texture.index]!.source]!;
+    expect(modelData.images).toHaveLength(20);
+    expect(modelData.images.every(({ extras }) => Number.isInteger(extras.width) && extras.width > 0)).toBe(true);
+    const sky = modelData.materials[primitive('Sky').material]!;
+    expect(count('Sky')).toBe(3);
+    expect(image(sky.pbrMetallicRoughness.baseColorTexture).extras.width).toBe(4096);
+    expect(image(sky.normalTexture)).toMatchObject({ name: 'Shoreline', mimeType: 'image/png', extras: { width: 512 } });
+    expect(image(sky.emissiveTexture)).toMatchObject({ name: 'Clouds', extras: { width: 2048 } });
+    const falls = part('Sky').extras!.falls!;
+    expect(falls).toHaveLength(1);
+    expect(falls[0]).toHaveLength(6);
     const baked = await readFile(join(root, 'dist/assets', light!));
+    // A same-size reorder silently assigns lighting to the wrong cliffs.
+    const layout = createHash('sha256').update(JSON.stringify([islands, grid, sun]));
+    let staticVertices = 0;
+    for (const name of [...islands, 'Fir']) {
+      const instances = part(name).extras!.instances!;
+      expect(instances.length).toBeGreaterThan(0);
+      expect(instances.every((row) => row.length === 9 && row.every(Number.isFinite))).toBe(true);
+      if (name === 'Fir') continue;
+      const { attributes, indices } = primitive(name);
+      for (const i of [attributes.POSITION, attributes.NORMAL, indices]) {
+        const view = modelData.bufferViews[modelData.accessors[i]!.bufferView]!;
+        const { byteOffset, byteLength } = view.extensions?.EXT_meshopt_compression ?? view;
+        layout.update(binary.subarray(byteOffset, byteOffset + byteLength));
+      }
+      for (const row of instances) {
+        layout.update(new Float32Array(placement(row).elements));
+        const start = staticVertices * 4;
+        staticVertices += count(name);
+        const bounce = baked.subarray(start, staticVertices * 4);
+        expect(bounce.some((value, j) => j % 4 !== 3 && value > 0)).toBe(true);
+      }
+    }
+    const probes = grid.width * grid.height * grid.depth * 6;
     expect(baked.byteLength).toBe((staticVertices + probes) * 4);
-    expect(baked.subarray(0, staticVertices * 4).some((value, i) => i % 4 !== 3 && value > 0)).toBe(true);
     // At the top corner of the grid, +Y receives more blue sky light than −Y.
     const faceSize = grid.width * grid.height;
     const skyBlue = (face: number) => baked[(staticVertices + (face + 1) * faceSize - 1) * 4 + 2]!;
     expect(skyBlue(2)).toBeGreaterThan(skyBlue(3));
-    expect(modelData.accessors[primitive('Humpback').indices]!.count / 3).toBeGreaterThan(200000);
-    expect(part('Bell')).toBeUndefined();
-    expect(part('Eclipse')?.mesh).toBeTypeOf('number');
-    expect(part('Sky')?.extras?.swarm?.at(-1)).toHaveLength(8);
-    expect(part('Fir')?.extras?.instances?.[0]).toHaveLength(9);
+    expect(layout.update(baked).digest('hex')).toBe('67cd16f0f81cd1fe2dc055e65b66f95f9079aea2930c8da63702c6fe4c6b8b92');
+    const whale = primitive('Humpback');
+    expect(count('Humpback')).toBe(120644);
+    expect(modelData.accessors[whale.indices]!.count / 3).toBe(219982);
+    expect(Object.keys(whale.attributes).sort()).toEqual([
+      'JOINTS_0', 'NORMAL', 'POSITION', 'TANGENT', 'TEXCOORD_0', 'WEIGHTS_0', '_DETAIL',
+    ]);
     expect(gltf).not.toMatch(/"uri"\s*:/);
     for (const name of assets.filter((name) => name.endsWith('.css'))) {
       const css = await readFile(join(root, 'dist/assets', name), 'utf8');
