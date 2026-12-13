@@ -39,6 +39,18 @@ it('keeps WebGL output when the display or browser lacks extended range', async 
   expect(fallback).not.toHaveBeenCalled();
 });
 
+it('keeps WebGL output if the display loses extended range during pipeline creation', async () => {
+  const { source, range, device, fallback } = setup();
+  device.createRenderPipelineAsync.mockImplementationOnce(() => {
+    range.matches = false;
+    range.dispatchEvent(new Event('change'));
+  });
+  expect(await createHDRDisplay(source, fallback)).toBeUndefined();
+  expect(source.nextElementSibling).toBeNull();
+  expect(device.destroy).toHaveBeenCalledOnce();
+  expect(fallback).not.toHaveBeenCalled();
+});
+
 it('restores the original canvas once when moving off an HDR screen', async () => {
   const { source, range, context, device, fallback } = setup();
   const output = await createHDRDisplay(source, fallback);

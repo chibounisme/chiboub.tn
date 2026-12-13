@@ -60,6 +60,10 @@ export async function createHDRDisplay(source: HTMLCanvasElement, fallback: () =
       vertex: { module, entryPoint: 'vertex' },
       fragment: { module, entryPoint: 'present', targets: [{ format }] },
     });
+    if (!range.matches) {
+      dispose();
+      return;
+    }
     canvas.setAttribute('aria-hidden', 'true');
     canvas.style.pointerEvents = 'none';
     source.after(canvas);
