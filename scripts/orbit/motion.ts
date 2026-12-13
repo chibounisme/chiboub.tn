@@ -1,4 +1,5 @@
 export const LENGTH = 30;
+export const FPS = 30;
 
 export function ease(a: number, b: number, x: number) {
   const p = Math.max(0, Math.min(1, (x - a) / (b - a)));

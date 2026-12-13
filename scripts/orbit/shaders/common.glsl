@@ -69,16 +69,16 @@ vec3 skyLight(vec3 d,float lod){
 }
 vec3 horizonLight(float mu){
     float storm=sm(4.,8.,t)*sm(21.,13.,t);
-    vec3 dusk=vec3(.236,.285,.334)+vec3(1.,.56,.29)*(.19*pow(mu,8.)+1.12*pow(mu,32.));
+    vec3 dusk=vec3(.157,.205,.252)+vec3(1.,.45,.145)*(.135*pow(mu,8.)+.81*pow(mu,32.));
     return dusk*(1.-.31*storm)+lightBlue*flash*.17;
 }
 vec3 air(vec3 c,vec3 pos,vec3 rd,float distanceToEye){
     float dawn=sm(2.79,.36,t);
-    float insc=1.-exp(-distanceToEye*(.0023+(.0034+.007*dawn)*exp(-.098*max(0.,pos.y))));
+    float insc=1.-exp(-distanceToEye*(.0018+(.0031+.007*dawn)*exp(-.098*max(0.,pos.y))));
     float sun=sat(dot(lightDir,rd));
-    vec3 airColor=mix(vec3(.064,.121,.184),vec3(.165,.174,.184),pow(sun,7.));
-    airColor+=vec3(.22,.125,.069)*pow(sun,48.);
-    return mix(c,airColor+flash*lightBlue*.57,insc);
+    vec3 airColor=mix(vec3(.042,.09,.144),vec3(.106,.135,.158),pow(sun,7.));
+    airColor+=vec3(.187,.081,.025)*pow(sun,48.);
+    return mix(c,airColor+flash*lightBlue*.32,insc);
 }
 vec3 bellCenter(vec4 body,vec4 drift,out float phase,out float pulse,out vec3 axis){
     float time=t-28.25;
@@ -101,7 +101,7 @@ float caustic(vec3 p){
 }
 vec3 seaFog(vec3 c,vec3 ray,float d){
     float g=pow(sat(dot(ray,waterSun())),8.);
-    vec3 fog=mix(vec3(.0007,.005,.017),vec3(.003,.071,.123),sat(.46+.54*ray.y))+g*vec3(.028,.099,.142);
+    vec3 fog=mix(vec3(.0007,.004,.013),vec3(.003,.047,.089),sat(.46+.54*ray.y))+g*vec3(.029,.094,.119);
     return mix(fog,c,exp(-vec3(.23,.072,.056)*d));
 }
 float action(){

@@ -4,6 +4,8 @@ The unlisted `/orbit/` page is a 30-second flight rendered in WebGL 2. Choose **
 
 The [player](./main.ts) shows a still of the coast while Three.js downloads the scene, decodes the meshes and prepares the GPU. The [clock](./clock.ts) starts only after a choice. With sound enabled, Web Audio drives playback. Hiding the tab pauses the scene and score together.
 
+The 900 frames play at 30 fps for [even pacing](https://www.rtings.com/tv/learn/research/motion-cadence) on 60, 90 and 120 Hz displays. The player holds each frame until the next is due. If rendering falls behind, it skips to the current cue and backs off extra supersampling.
+
 ## Timing
 
 The [camera](./flight.ts) starts at rest above the water and eases up to flight speed before the arch. Its position, target, bank and lens angle follow cubic splines. The whale follows a ballistic arc. As time slows near the apex, the camera follows the eye without copying the head's rotation. The ocean swell runs at a steady rate. The closing [eclipse](./motion.ts) eases to a stop.
@@ -36,7 +38,11 @@ Four [Gerstner swells](https://developer.nvidia.com/gpugems/gpugems/part-i-natur
 
 The [breaker](./shaders/surge.glsl) folds the mesh into a falling lip. Spray leaves the moving edge, and a thinner sheet tears as it stretches. Each [waterfall](./shaders/falls.frag) integrates light through a curved jet. Water released together stretches as it accelerates toward the pool. The [whale’s moving skin](./geometry.ts) supplies launch points and velocities for runoff. The landing drives separate bursts along the flanks and tail. See the [water references](./water-references.md) for photographs and measurements.
 
-The renderer uses the highest MSAA count shared by the color and depth buffers. [Temporal accumulation](./shaders/resolve.frag) reprojects jittered frames, rejects depth changes and clips stale colors to a local range. The [lens](./shaders/lens.frag) adapts exposure, adds bloom and tone maps the image. FXAA also covers highlights and the eclipse.
+The renderer uses the highest MSAA count shared by the color and depth buffers. [Temporal accumulation](./shaders/resolve.frag) reprojects jittered frames, rejects depth changes and clips stale colors to a local range. FXAA also covers highlights and the eclipse.
+
+The [lens](./shaders/lens.frag) uses a [180° shutter](https://www.arri.com/resource/blob/178016/ad23969317dafff402f0902d47bb4ab7/alexa-studio-electronic-and-mirror-shutter-white-paper-data.pdf#page=4) for 1/60 s of [camera motion blur](https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects/chapter-27-motion-blur-post-processing-effect). The blur [samples nearby motion](https://casual-effects.com/research/McGuire2012Blur/index.html) so the arch and dial can sweep across the sky. Depth weights protect the whale’s silhouette. Shorter streaks over water preserve the spray. During the close-up the [focus plane](https://developer.nvidia.com/gpugems/gpugems/part-iv-image-processing/chapter-23-depth-field-survey-techniques) follows the whale’s eye, even when the viewer steers.
+
+Exposure adapts gradually. Bloom and warm [halation](https://www.dehancer.com/learn/article/halation) around bright edges feed a [filmic tone curve](https://dev.epicgames.com/documentation/unreal-engine/color-grading-and-the-filmic-tonemapper-in-unreal-engine). Fine grain is strongest in the midtones. It stays still during pauses and in reduced motion.
 
 WebGL 2 renders in RGBA16F when available and falls back to RGBA8. On compatible HDR displays, [WebGPU](./display.ts) presents an [extended-range canvas](https://developer.mozilla.org/en-US/docs/Web/API/GPUCanvasContext/configure). Device loss or a change in display range restores sRGB output.
 
@@ -44,15 +50,17 @@ Orbit has no page or asset size budget. The scene and light data total 85.9 MB b
 
 ## Measurements
 
-An offscreen WebGL 2 run on an Apple M4 Pro with ANGLE Metal measured the production bundle after warmup. Each row covers two sets of 12 consecutive frames at 23 points in the flight, sampled at 60 Hz. All 552 draws per size used the SDR output on the same Mac. [GPU timings](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/) exclude browser compositing, loading and audio.
+An offscreen WebGL 2 run on an Apple M4 Pro with ANGLE Metal measured the 30 fps coastal cut after warmup. Each row covers two sets of 12 consecutive frames at 23 points in the flight, for 552 SDR draws. The last column measures elapsed time from submission through `gl.finish()`. It includes [GPU work](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/) and excludes loading, browser compositing and audio.
 
-| Drawing size | Median submission | Median GPU time | 95th percentile GPU time |
-| --- | --- | --- | --- |
-| 1920 × 1080 | 0.44 ms | 12.16 ms | 20.17 ms |
-| 2560 × 1440 | 0.50 ms | 17.73 ms | 26.13 ms |
-| 1170 × 2532 | 0.45 ms | 12.46 ms | 18.68 ms |
+| Drawing size | Median submission | Median GPU time | 95th percentile GPU time | 95th percentile elapsed |
+| --- | --- | --- | --- | --- |
+| 1920 × 1080 | 0.40 ms | 12.21 ms | 20.97 ms | 21.62 ms |
+| 2560 × 1440 | 0.42 ms | 17.74 ms | 29.49 ms | 30.04 ms |
+| 1170 × 2532 | 0.38 ms | 12.33 ms | 18.57 ms | 19.19 ms |
 
-Across 15 still frames at 960 × 540, rendering at 1920 × 1080 reduced mean high-frequency luma error on edges from 4.99 to 2.72 on an 8-bit scale. The reference was a 3840 × 2160 render downsampled with Lanczos. Both tests used MSAA and FXAA with no temporal history. This measures spatial edge quality in stills.
+Three draws at 2560 × 1440 took longer than the 33.3 ms frame interval. All three were near the breaking wave.
+
+In an earlier test of 15 still frames at 960 × 540, rendering at 1920 × 1080 reduced mean high-frequency luma error on edges from 4.99 to 2.72 on an 8-bit scale. The reference was a 3840 × 2160 render downsampled with Lanczos. Both tests used MSAA and FXAA with no temporal history. This measures spatial edge quality in stills.
 
 ## Sources
 

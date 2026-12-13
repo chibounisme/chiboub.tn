@@ -85,13 +85,13 @@ void main(){
     float horizon=exp(-h*6.7);
     vec3 photo=skyLight(d,mirrorPass!=0?1.:0.);
     vec3 zenith=mix(vec3(.048,.109,.167),vec3(.003,.012,.038),sm(.083,.65,h));
-    vec3 air=zenith+vec3(.185,.159,.135)*horizon;
+    vec3 air=zenith+vec3(.125,.109,.092)*horizon;
     float cloud=sm(.115,.42,lum(photo)/(1.+2.1*pow(mu,13.)));
     float dusk=sm(.08,.61,h);
-    float sunGlow=pow(mu,28.);
-    vec3 sunset=vec3(1.,.403,.128)*(.16*pow(mu,8.)+.81*sunGlow);
+    float sunGlow=pow(mu,38.);
+    vec3 sunset=vec3(1.,.36,.105)*(.129*pow(mu,8.)+.7*sunGlow);
     air+=sunset*(.41+.54*horizon);
-    vec3 c=air*(1.-.39*dusk)+photo*mix(vec3(.32,.36,.39),vec3(.112,.139,.193),dusk);
+    vec3 c=air*(1.-.39*dusk)+photo*mix(vec3(.22,.21,.19),vec3(.094,.128,.182),dusk);
     c*=1.-stormFront*.34;
 
     vec2 layer=d.xz/(.125+h)*.082+vec2(.343,.442)+t*vec2(.0013,-.00039);
@@ -117,7 +117,9 @@ void main(){
     vec3 cloudColor=mix(vec3(.027,.058,.092),vec3(.122,.17,.23),1.-illuminated);
     c=mix(c,cloudColor+silver,opacity);
     float disk=length(d-lightDir);
-    c+=vec3(1.,.632,.302)*(.53*exp(-disk*10.)+3.9*exp(-disk*46.)+23.*sm(.014,.01,disk));
+    c+=vec3(1.,.52,.186)*(.4*exp(-disk*11.)+2.8*exp(-disk*48.));
+    // The ocean already integrates the solar disc in its specular lobe.
+    if(mirrorPass==0)c+=warm*17.*sm(.014,.01,disk);
     c+=lightBlue*flash*(.065+.123*cloud+.12*opacity);
     c=mix(horizonLight(mu),c,sm(0.,.054,h));
     frag=vec4(storm(c,d),1.);
