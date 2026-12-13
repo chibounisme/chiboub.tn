@@ -4,14 +4,12 @@
 
 html, body {
   margin: 0;
-  width: 100%;
   height: 100%;
   overflow: hidden;
-  overscroll-behavior: none;
-  background: #030712;
-  color: #fff5dd;
+  background: #09191f;
+  color: #fffaf0;
   color-scheme: dark;
-  font: 14px/1.4 system-ui, sans-serif;
+  font: 100%/1.4 system-ui, sans-serif;
 }
 
 #orbit {
@@ -21,10 +19,19 @@ html, body {
   height: 100dvh;
   overflow: hidden;
   isolation: isolate;
-  background: #030712 url('./media/coast.webp') center / cover no-repeat;
+  background: url('./media/coast.webp') center / cover no-repeat;
   user-select: none;
   -webkit-user-select: none;
-  touch-action: pinch-zoom;
+  --left: max(1.25rem, 5vw, env(safe-area-inset-left));
+  --right: max(1.25rem, env(safe-area-inset-right));
+  --top: max(1rem, env(safe-area-inset-top));
+  --bottom: max(1rem, 5dvh, env(safe-area-inset-bottom));
+}
+
+@media (orientation: portrait) {
+  #orbit {
+    background-image: url('./media/coast-portrait.webp');
+  }
 }
 
 canvas, #curtain {
@@ -35,108 +42,98 @@ canvas, #curtain {
   height: 100%;
 }
 
-[hidden], #controls[hidden] {
-  display: none;
+:is([data-state="loading"], [data-state="error"]) canvas {
+  opacity: 0;
 }
 
 #curtain {
   display: flex;
-  align-items: flex-end;
-  padding: max(18px, env(safe-area-inset-top)) max(6vw, env(safe-area-inset-right))
-    max(8dvh, env(safe-area-inset-bottom)) max(6vw, env(safe-area-inset-left));
-  background: linear-gradient(0deg, #02050be6, #02050b4d 28%, transparent 52%);
-  transition: opacity 320ms ease, visibility 320ms;
+  overflow: auto;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  background: linear-gradient(12deg, #031018db, #03101866 24%, transparent 48%);
+  transition: opacity 360ms ease-out, visibility 360ms;
 }
 
-:is([data-state="playing"], [data-state="paused"], [data-state="ended"]) #curtain {
+#curtain[inert] {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
 }
 
-:is([data-state="loading"], [data-state="error"]) #curtain {
-  background-color: #03071252;
-  transition: none;
-}
-
-@media (orientation: portrait) {
-  #orbit {
-    background-image: url('./media/coast-portrait.webp');
-  }
-}
-
-:is([data-state="loading"], [data-state="error"], [data-state="ready"], [data-state="starting"]) canvas {
-  opacity: 0;
-}
-
-canvas {
-  transition: opacity 320ms ease;
-}
-
 #caption {
-  text-shadow: 0 2px 16px #000;
+  margin-top: auto;
   max-width: 100%;
+  text-shadow: 0 1px 8px #001019;
+}
+
+h1, p {
+  margin: 0;
 }
 
 h1 {
-  margin: 0;
-  font: 400 clamp(36px, 6vw, 82px)/1.08 'Iowan Old Style', Georgia, serif;
-  letter-spacing: -0.035em;
+  font: 400 clamp(2rem, 3.2vw, 3.25rem)/1.1 'Iowan Old Style', Georgia, serif;
+  letter-spacing: -0.025em;
 }
 
-#notice, #status {
-  margin: 10px 0 0;
-  color: #e5e8ee;
-  font-size: clamp(13px, 1.35vw, 15px);
-}
-
-#choices {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: clamp(14px, 3dvh, 28px);
-}
-
-#status {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  gap: 10px;
-  margin: 0;
-}
-
-#download {
-  color: #ffdfad;
+#notice, #progress, #feedback {
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 
-#download:empty, #status:empty {
-  display: none;
+#notice {
+  margin-top: 0.4rem;
+  color: #f3ede0;
 }
 
-:is([data-state="loading"], [data-state="starting"]) #status::before {
-  content: '';
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid #ffdfad55;
-  border-top-color: #ffdfad;
-  border-radius: 100%;
-  animation: turn 950ms linear infinite;
+#choices, #controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
-@keyframes turn {
-  to { transform: rotate(1turn) }
+#choices {
+  margin-top: clamp(1rem, 2.5dvh, 1.5rem);
+}
+
+#progress {
+  margin-top: 0.75rem;
+  min-height: 1.4em;
+}
+
+#download:not(:empty)::before {
+  content: ' · ';
+}
+
+#download {
+  color: #ffe1ad;
+  white-space: nowrap;
 }
 
 #controls {
   position: absolute;
-  top: calc(12px + env(safe-area-inset-top, 0px));
-  right: calc(12px + env(safe-area-inset-right, 0px));
-  display: flex;
-  gap: 7px;
-  transition: opacity 230ms ease;
+  inset: auto 0 0;
+  max-height: 100%;
+  overflow: auto;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  transition: opacity 180ms ease;
+}
+
+[data-state="playing"] #controls {
+  pointer-events: none;
+}
+
+[data-state="playing"] #controls button {
+  pointer-events: auto;
+}
+
+#feedback:not(:empty) {
+  flex-basis: 100%;
+  text-shadow: 0 1px 6px black;
+}
+
+#controls:has(#feedback:not(:empty)) {
+  background: linear-gradient(transparent, #031018ef 35%);
 }
 
 [data-quiet] {
@@ -145,6 +142,9 @@ h1 {
 
 [data-quiet] #controls:not(:has(:focus-visible)) {
   opacity: 0;
+}
+
+[data-quiet] #controls:not(:has(:focus-visible)) button {
   pointer-events: none;
 }
 
@@ -152,54 +152,63 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 0.5rem;
+  max-width: 100%;
   min-width: 44px;
   min-height: 44px;
-  padding: 0 11px;
-  border-radius: 99px;
-  border: 1px solid #fff4;
-  color: white;
-  background: #030914b8;
+  padding: 0.625rem 0.6875rem;
+  border-radius: 2rem;
+  border: 1px solid #fff7;
+  color: #fffaf0;
+  background: #061720d9;
   cursor: pointer;
-  font: 500 14px/1 system-ui, sans-serif;
+  font: 500 0.875rem/1.3 system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
 
-button:focus-visible {
-  outline: 2px solid #ffdb99;
-  outline-offset: 3px;
-}
-
-button:active {
-  background: #11243c;
+#choices button, #controls button:has(span:not(:empty)) {
+  padding-inline: 1rem;
 }
 
 #start {
-  padding: 0 clamp(12px, 4vw, 20px);
-  background: #ffdfad;
-  color: #111625;
+  min-width: min(100%, 9.75rem);
+}
+
+#silent {
+  min-width: min(100%, 7rem);
+}
+
+#start, #play:has(span:not(:empty)) {
+  background: #ffe1ad;
   border-color: transparent;
+  color: #112126;
 }
 
 #start::before {
   content: '';
-  border-block: 5px solid transparent;
-  border-left: 8px solid;
+  border-block: 0.34em solid transparent;
+  border-left: 0.55em solid;
 }
 
-#silent {
-  padding: 0 16px;
+#start[data-cancel]::before, [data-state="error"] #start::before {
+  content: none;
 }
 
-#choices button:hover {
-  border-color: #fff;
+button:focus-visible, #orbit:focus-visible {
+  outline: 2px solid #ffe1ad;
+  outline-offset: 3px;
 }
 
-button span {
-  padding-right: 5px;
+#orbit:focus-visible {
+  outline-offset: -3px;
+}
+
+button:is(:hover, :active) {
+  border-color: white;
 }
 
 button svg {
+  flex: none;
   width: 20px;
   height: 20px;
   fill: none;
@@ -209,9 +218,10 @@ button svg {
   stroke-width: 1.65;
 }
 
-#play:not([aria-label="Replay"]) span,
+[hidden], #controls[hidden], #notice span:last-child,
+button span:empty, #feedback:empty, #play[aria-label="Cancel"] svg,
 [aria-label="Pause"] .play-icon, #play:not([aria-label="Pause"]) .pause-icon,
-[aria-label="Unmute"] .sound-icon, [aria-label="Mute"] :is(.muted-icon, span),
+#sound:not([aria-label="Mute"]) .sound-icon, [aria-label="Mute"] .muted-icon,
 [aria-label="Enter fullscreen"] .shrink-icon, [aria-label="Exit fullscreen"] .expand-icon {
   display: none;
 }
@@ -221,20 +231,21 @@ noscript {
   inset: 0;
   display: grid;
   place-items: center;
-  background: #030712;
+  background: #09191f;
 }
 
 @media (height <= 450px) {
   #curtain {
-    background: linear-gradient(70deg, #02050bed, transparent 80%);
-  }
-
-  h1 {
-    font-size: 34px;
+    background: linear-gradient(70deg, #031018e8, transparent 80%);
   }
 }
 
+@media (width <= 420px) {
+  #progress { min-height: 2.8em }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  canvas, #curtain, #controls { transition: none }
-  #orbit #status::before { animation: none }
+  #curtain, #controls { transition: none }
+  #notice span:first-of-type { display: none }
+  #notice span:last-child { display: inline }
 }
