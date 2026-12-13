@@ -1,4 +1,5 @@
-uniform float t,swellTime,sprayTime,flash;
+uniform float t,swellTime,sprayTime;
+uniform int shot;
 uniform vec3 eye,lightDir;
 uniform mat4 vp;
 uniform mat4 lightVP,animalVP;
@@ -14,6 +15,9 @@ float sat(float v){return clamp(v,0.,1.);}
 float sq(float x){return x*x;}
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 float sm(float a,float b,float x){float k=sat((x-a)/(b-a));return k*k*(3.-2.*k);}
+vec3 linearColor(vec3 c){
+    return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));
+}
 
 float noise(vec2 x){return textureLod(noiseField,x/256.,0.).r;}
 float noize(vec2 x){return textureLod(noiseField,x/256.,0.).g;}
@@ -52,7 +56,6 @@ vec4 irradiance(vec3 p,vec3 n){
 }
 float viewDepth(float z){return clipRange.x/(1.-z+z*clipRange.y);}
 float depthKey(float z){return log2(1.+viewDepth(z))/13.;}
-float guideLight(){return sq(sm(1.02,1.63,t))*sm(5.52,5.17,t);}
 float ggx(float nv, float nl, float nh, float rough) {
     float a2 = sq(sq(rough));
     float nd = nh*nh*(a2-1.)+1.;
@@ -60,33 +63,28 @@ float ggx(float nv, float nl, float nh, float rough) {
     return a2/max(.00000015,2.*PI*nd*nd*g);
 }
 
-vec3 skyLight(vec3 d,float lod){
-    float h=asin(clamp(d.y,0.,1.));
-    vec2 uv=vec2(atan(d.x,-d.z)/(2.*PI)+.565,.50-h*.211);
-    vec3 c=textureLod(panorama,uv+vec2(.00031,-.00016)*t*sm(.1,.42,h),lod).rgb;
-    float back=pow(sat(dot(lightDir,d)),14.);
-    return c*c*c*c*12.*(vec3(.31,.41,.49)+back*vec3(.79,.41,.148));
-}
 vec3 horizonLight(float mu){
-    float storm=sm(4.,8.,t)*sm(21.,13.,t);
-    vec3 dusk=vec3(.157,.205,.252)+vec3(1.,.45,.145)*(.135*pow(mu,8.)+.81*pow(mu,32.));
-    return dusk*(1.-.31*storm)+lightBlue*flash*.17;
+    return vec3(.142,.214,.271)+warm*(.062*pow(mu,9.)+.168*pow(mu,54.));
+}
+vec3 skyRadiance(vec3 d,float lod){
+    float h=asin(sat(d.y));
+    vec2 uv=vec2(atan(d.x,-d.z)/(2.*PI)+.565,.50-h*.211);
+    vec3 c=textureLod(panorama,uv,lod).rgb;
+    float mu=sat(dot(lightDir,d));
+    return c*c*c*c*12.*(vec3(.31,.41,.49)+pow(mu,14.)*vec3(.79,.41,.148));
+}
+vec3 skyLight(vec3 d,float lod){
+    vec3 sky=skyRadiance(d,lod);
+    float y=lum(sky);
+    sky=mix(sky*vec3(.161,.24,.386),warm*y*.5,sm(1.17,6.,y))/(1.+.175*y);
+    return mix(horizonLight(sat(dot(lightDir,d))),sky,sm(0.,.061,d.y));
 }
 vec3 air(vec3 c,vec3 pos,vec3 rd,float distanceToEye){
-    float dawn=sm(2.79,.36,t);
-    float insc=1.-exp(-distanceToEye*(.0018+(.0031+.007*dawn)*exp(-.098*max(0.,pos.y))));
+    float height=.5*(max(0.,pos.y)+abs(eye.y));
+    float density=.00094+.00193*exp(-.084*height);
     float sun=sat(dot(lightDir,rd));
-    vec3 airColor=mix(vec3(.042,.09,.144),vec3(.106,.135,.158),pow(sun,7.));
-    airColor+=vec3(.187,.081,.025)*pow(sun,48.);
-    return mix(c,airColor+flash*lightBlue*.32,insc);
-}
-vec3 bellCenter(vec4 body,vec4 drift,out float phase,out float pulse,out vec3 axis){
-    float time=t-28.25;
-    float radius=body.w;
-    phase=time*(3.56-.86*radius)+6.3*drift.w;
-    pulse=.5+.5*cos(phase+.33*sin(phase));
-    axis=normalize(vec3(.36*drift.x+.172*sin(phase*.31),.85,.51*drift.z+.117*cos(phase*.57)));
-    return body.xyz+drift.xyz*time+axis*radius*.19*sin(phase-.75);
+    vec3 haze=vec3(.071,.127,.186)+warm*(.039*pow(sun,8.)+.084*pow(sun,56.));
+    return mix(haze,c,exp(-distanceToEye*density));
 }
 const float ior=1.333;
 vec3 waterSun(){return -refract(-lightDir,vec3(0.,1.,0.),1./ior);}
@@ -96,15 +94,17 @@ vec2 surfaceLight(vec3 p){
 }
 float caustic(vec3 p){
     vec2 plane=surfaceLight(p);
+    if(shot==3)plane-=surfaceLight(eye);
     float focus=textureLod(causticMap,plane/wavePeriods.x+.5,.65-.107*min(0.,p.y)).r;
     return focus*exp(.084*min(0.,p.y));
 }
+vec3 seaTransmission(float d){
+    return exp(-vec3(.23,.072,.056)*d);
+}
 vec3 seaFog(vec3 c,vec3 ray,float d){
-    float g=pow(sat(dot(ray,waterSun())),8.);
-    vec3 fog=mix(vec3(.0007,.004,.013),vec3(.003,.047,.089),sat(.46+.54*ray.y))+g*vec3(.029,.094,.119);
-    return mix(fog,c,exp(-vec3(.23,.072,.056)*d));
+    vec3 ambient=mix(vec3(.0009,.005,.015),vec3(.007,.072,.12),sm(-.64,1.,ray.y));
+    vec3 scatter=ambient*(1.-exp(-vec3(.105,.065,.057)*d));
+    return c*seaTransmission(d)+scatter;
 }
-float action(){
-    return sm(7.,10.,t)*(1.-sm(18.75,20.54,t));
-}
-float breach(){return sm(12.05,13.38,t)*sm(15.7,13.65,t);}
+float action(){return sm(24.4,25.4,t)*sm(29.8,27.8,t);}
+float breach(){return sm(25.2,25.6,t)*sm(27.7,26.3,t);}

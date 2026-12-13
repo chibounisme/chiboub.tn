@@ -6,5 +6,5 @@ vec3 normalBasis(vec3 n,vec3 pos,vec2 st,vec3 normal){
     vec3 T=t1*u.x+t2*v.x;
     vec3 B=t1*u.y+t2*v.y;
     float k=inversesqrt(max(max(dot(T,T),dot(B,B)),1.e-15));
-    return normalize(mat3(T*k,B*k,n)*normal);
+    return normalize((T*normal.x+B*normal.y)*k+n*max(normal.z,.001));
 }
