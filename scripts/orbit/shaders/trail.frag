@@ -6,7 +6,7 @@ void main() {
     float glow=exp(-14.*q);
     if(light.a>0.){
         float flare=exp(-197.*abs(p.y)-3.8*abs(p.x));
-        glow+=.049*flare+.089*exp(-4.3*q)+3.1*exp(-119.*q);
+        glow+=.081*flare+.055*exp(-4.3*q)+4.8*sm(.027,.008,q);
     }else{
         glow=mix(glow,.093*sm(.86,.69,q),-light.a);
     }

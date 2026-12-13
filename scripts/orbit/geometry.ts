@@ -119,7 +119,7 @@ export function school() {
 export function flock() {
   const random = randomSequence();
   return [
-    [0.2, 9.2, 228, -5.9, 0.76, -7.7, 1],
+    [2.2, 11.82, 211, -7.85, 1.65, -4.65, 1],
     [6.5, 18.1, 94.3, -7.45, 1.78, -6.31, 4.8],
     [-0.1, 37.4, 66.4, 8.92, -3.21, -3.5, 6.56],
   ].flatMap(([x, y, z, ...flight]) => Array.from({ length: 4 }, (_, i) => [

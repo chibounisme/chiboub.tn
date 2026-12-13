@@ -5,7 +5,7 @@ uniform sampler2D sceneMap,scattering,exposure;
 uniform highp sampler2D sceneDepth;
 uniform mat4 shutterVP;
 uniform vec2 sunUV;
-uniform float focal,paperWhite;
+uniform float focal,paperWhite,fadeIn;
 
 vec3 imageAt(vec2 p) {
     float radius=1.;
@@ -90,6 +90,7 @@ vec3 develop(vec2 coord) {
         float flare=sm(.48,2.,lum(textureLod(sceneMap,sunUV,4.8).rgb))*sun;
         col+=warm*flare*(1.-submersion)*(.076*exp(-349.*abs(dst.y)-4.*abs(dst.x))+.132*exp(-8.*length(dst)));
     }
+    col+=vec3(1.,.65,.33)*light.x*1.25*sm(2.79,.36,t);
     return col*gain;
 }
 
@@ -122,22 +123,11 @@ void main() {
             vec2 delta=p-focus;
             float r=length(delta);
             vec2 flow=textureLod(noiseField,p*.078+vec2(.021,-.016)*s,0.).ba-.5;
-            if(s>0.){
-                vec2 layer=delta*vec2(1.,2.6)*(.028+.14*eclipse)+flow*.014+vec2(.32,.48);
-                float mist=textureLod(clouds,layer,1.3).r;
-                float edge=-clamp(altitude*1.7,-.45,.45)+.21*(mist-.5)+.11*flow.y;
-                passage=sm(.08,.9,eclipse+swell*edge);
-                float fog=swell*sm(.56,.0,abs(passage-.5))*(.24+.43*mist);
-                vec3 cloud=vec3(.19,.32,.47)+warm*2.4*exp(-r*4.);
-                col=mix(col,cloud,fog*sm(.02,.21,r));
-                st-=swell*swell*(delta*.18+flow*.064)/scale;
-            }else{
-                float ripple=sin(42.*r-5.*s+flow.x*2.)*exp(-r*3.);
-                float edge=.32-.63*sat(r)+.15*flow.y+.076*ripple;
-                passage=sm(.05,.94,eclipse+swell*edge);
-                st+=swell*(flow*.074-delta*(.11+.18*ripple))/scale;
-                col+=vec3(.23,.78,.96)*swell*exp(-sq(altitude*35.))*.39;
-            }
+            float ripple=sin(42.*r-5.*s+flow.x*2.)*exp(-r*3.);
+            float edge=.32-.63*sat(r)+.15*flow.y+.076*ripple;
+            passage=sm(.05,.94,eclipse+swell*edge);
+            st+=swell*(flow*.074-delta*(.11+.18*ripple))/scale;
+            col+=vec3(.23,.78,.96)*swell*exp(-sq(altitude*35.))*.39;
         }
     }
     if(passage<1.) col=mix(develop(st),col,passage);
@@ -145,5 +135,5 @@ void main() {
     vec3 rgb=grade(col);
     rgb=(rgb+vec3(.006,.009,.012)*(1.-rgb))*paperWhite;
     rgb+=(noise(gl_FragCoord.xy)-.5)*.008;
-    color=vec4(rgb,1.);
+    color=vec4(rgb*fadeIn,1.);
 }
