@@ -1,7 +1,7 @@
 in vec3 position;
 in vec2 uv;
 uniform vec4 pools[CASCADES];
-out vec2 rippleUV,flowUV;
+out vec2 rippleUV,flowUV,shutterOffset;
 out vec3 pos,surface,tangent;
 out float compression,aeration,plunge,windScale;
 out vec3 occlusion;
@@ -23,6 +23,14 @@ void main(){
     windScale=mix(1.,.5,shelter(rest));
     vec3 dx,dz;
     pos=sea(rest,dx,dz);
+    shutterOffset=vec2(0.);
+    if(shot==0){
+        // Project the dominant 8 m/s swell onto the sightline during the opening drift.
+        vec3 ray=normalize(pos-eye),n=normalize(cross(dz,dx));
+        vec3 velocity=8.*(vec3(0.,0.,1.)-dz);
+        vec2 travel=velocity.xz+ray.xz*dot(n,velocity)/max(.12,-dot(n,ray))+vec2(.4,.7);
+        shutterOffset=travel*sm(42.,23.,length(pos-eye))/max(300.,100.*length(travel));
+    }
     if(shot!=3&&abs(pos.x)<94.&&pos.z> -94.&&pos.z<286.)pos.y+=runup(pos,dx,dz);
     aeration=0.;
     occlusion=vec3(0.);

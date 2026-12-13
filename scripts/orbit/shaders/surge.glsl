@@ -97,8 +97,8 @@ float reach(float x,float age,float side){
     return beam*sm(-.046,.18,age)+age*(2.29+1.37*exp(-1.6*age))+lead;
 }
 
-float crestShift(float travel){
-    return -.16+.51*sm(.08,.67,travel)-1.86*sm(.63,1.09,travel);
+float crestRadius(float travel,float away){
+    return mix(.71+travel*(4.06-1.04*travel),1.45+5.1*travel,away);
 }
 
 vec2 reboundCenter(float elapsed){
@@ -176,7 +176,7 @@ vec4 disturbance(vec2 p,float time){
         float r=length(delta);
         float front=r-.21-2.31*age+.74*eddy.x;
         float wave=sm(0.,.091,age)*sm(1.16,.13,age)*exp(-sq(1.87*front));
-        q.y+=wave*(.31+.99*chop.y);
+        q.y+=wave*(.092+.27*chop.y);
         q.w+=1.14*wave+.71*sm(0.,.2,age)*sm(3.,.32,age)*sm(.47,-.8,front)*exp(-r*r);
         q.xz+=.34*wave*delta;
     }
@@ -199,16 +199,18 @@ vec4 disturbance(vec2 p,float time){
     float fold=sin(3.72*front+1.93*eddy.x)*exp(-sq(front*.46))*push*load;
     float trough=sm(.04,.28,age)*sm(1.07,.34,age)*exp(-sq(r*.61));
     vec2 roll=textureLod(noiseField,vec2(x,front-1.21*age)*.047+.018*bore,1.).ba-.5;
-    // The dense front rolls back toward the shoulder as the entry cavity closes.
+    // The far side clears the rolling flank and carries the taller jet.
     float travel=max(0.,elapsed-.071);
     float collapse=sm(.63,1.09,travel);
-    float center=7.34+.12*sm(.11,.62,travel)-1.52*collapse;
-    float lip=front-crestShift(travel)+.61*bore.y+.56*roll.y;
+    float away=sm(-.1,-.8,dir.y);
+    float center=mix(9.,7.4,away)-.14*collapse;
+    float lip=r-crestRadius(travel,away)+.45*rough+.61*bore.y+.56*roll.y;
     float span=x-center;
     float peak=exp(-sq(span*.46)-sq(sq(span*.53))-sq(lip*1.56));
     float curl=exp(-sq((span+1.76)*1.09)-sq((lip-.83+.71*roll.x)*1.54));
-    float lift=max(0.,travel*(6.43-4.83*travel))*max(0.,dir.y)*exp(-sq(delta.x))*sm(-.009,.17,travel);
-    float crest=lift*mix(peak,.75,curl);
+    float flight=max(0.,elapsed-.071+.048*away);
+    float lift=max(0.,flight*(mix(5.66,7.35,away)-4.905*flight))*abs(dir.y)*exp(-sq(delta.x))*sm(0.,.16,flight);
+    float crest=lift*mix(peak,.63,curl);
     float apron=lift*exp(-sq(span*.46)-sq((lip-.56)*.89));
     vec2 churn=textureLod(noiseField,vec2(.022*x,.019*front+.014*age),1.).rg-.5;
     float rebound=sm(1.15,1.63,elapsed)*sm(2.33,1.69,elapsed);

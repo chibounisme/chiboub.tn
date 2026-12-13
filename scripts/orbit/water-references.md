@@ -12,13 +12,17 @@ The [waterfall shader](./shaders/falls.frag) samples the flow by release time. T
 
 The [surface](./shaders/surge.glsl) carries four swells through the channel. Shelter reduces their amplitude to 60% and halves the wind chop. The opening flukes, reflected light and approaching silhouette can share the frame without a breaking wave obscuring them.
 
+In the opening, a short wave can move a bright reflection across several pixels during one exposure. The [vertex shader](./shaders/ocean.vert) estimates the motion of the viewing ray across the swell. The [fragment shader](./shaders/ocean.frag) averages two fine-scale slopes along that path in the foreground. Compare the glints against eleven renders spaced across a 1/60 s shutter interval, especially on a tall screen.
+
 ## Breach and landing
 
 [High-speed spray photography](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2012GL052603) shows thin sheets breaking into threads and drops. Orbit samples the whale’s animated skin ahead of playback. Runoff inherits the speed and direction of its launch point and then moves under gravity and drag. The projected motion spreads a drop’s highlight over its path during exposure, informed by [Garg and Nayar’s streak photographs](https://www.cs.columbia.edu/CAVE/publications/pdfs/Garg_TOG06.pdf).
 
 Giles Laurent’s photographs of a humpback [landing](https://commons.wikimedia.org/wiki/File:026c_Humpback_whale_jump_and_splash_Photo_by_Giles_Laurent.jpg) and [the following splash](https://commons.wikimedia.org/wiki/File:026e_Humpback_whale_jump_and_splash_Photo_by_Giles_Laurent.jpg) show a low ridge at the flank followed by an uneven sheet. The [launch model](./shaders/breach.glsl) staggers the impact along the body. Foam separates into patches that clear at different rates, informed by [Callaghan’s field measurements](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2012JC008147).
 
-A local FLIP study used an animated collision mesh and a 26 × 20 × 15 m domain. It informed the rolling front at the shoulder. The dense water rises to roughly 2.2 m above the swell, then rolls back as the remaining water falls. The simulation preceded the final pectoral taper. The live renderer uses the measured crest and contact cues with a procedural height field, [sheets](./shaders/sheet.vert) and [336,000 spray samples](./shaders/spray.vert). The narrow late jet in the simulation was unstable and was left out.
+Two local FLIP simulations used the moving whale in a 26 × 20 × 15 m domain, first with the original fins and then with the final taper. The roll throws the higher crest away from the camera. On the final mesh, the near side peaked at 1.95 m and the far side at 2.57 m above still water. Across 38 samples from 27.625 to 28.55 physical seconds, the live surface above the swell followed those peak heights with a mean absolute difference of 6 cm on the near side and 12 cm on the far side.
+
+The reference used a flat sea, a simplified collider and 13.5 cm cells. These measurements guide the broad motion. Individual drops and the narrow late jet are poorly resolved. The browser generates the two rolling fronts, [sheets](./shaders/sheet.vert) and [336,000 spray samples](./shaders/spray.vert) from the same contact times without downloading fluid caches.
 
 The fluke keeps contact throughout the roll. Its wash follows the blade, with no separate tail impact. Fine mist fills the gaps between denser strands above the shoulder. Compare the different sizes of spray in the [first impact](https://commons.wikimedia.org/wiki/File:026d_Humpback_whale_jump_and_splash_Photo_by_Giles_Laurent.jpg) and [breakup](https://commons.wikimedia.org/wiki/File:026e_Humpback_whale_jump_and_splash_Photo_by_Giles_Laurent.jpg).
 

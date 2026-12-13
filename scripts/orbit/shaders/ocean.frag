@@ -1,6 +1,6 @@
 uniform sampler2D mirror,coast,chopMap,slopes,foamMap;
 uniform mat4 mirrorVP;
-in vec2 rippleUV,flowUV;
+in vec2 rippleUV,flowUV,shutterOffset;
 in vec3 pos,surface,tangent;
 in float compression,aeration,plunge,windScale;
 in vec3 occlusion;
@@ -29,7 +29,9 @@ float penumbra(vec3 p,float foam){
 
 vec4 ripples(vec2 p,vec2 dx,vec2 dy){
     vec4 low=textureGrad(chopMap,p/wavePeriods.x,dx/wavePeriods.x,dy/wavePeriods.x);
-    vec4 high=textureGrad(slopes,p/wavePeriods.y,dx/wavePeriods.y,dy/wavePeriods.y);
+    vec4 high=textureGrad(slopes,(p+shutterOffset)/wavePeriods.y,dx/wavePeriods.y,dy/wavePeriods.y);
+    if(dot(shutterOffset,shutterOffset)>0.)
+        high=.5*(high+textureGrad(slopes,(p-shutterOffset)/wavePeriods.y,dx/wavePeriods.y,dy/wavePeriods.y));
     vec2 a=low.xy-.5,b=high.xy-.5;
     float variance=max(0.,low.z*.25-dot(a,a))+max(0.,high.z*.25-dot(b,b));
     return vec4(a+b,variance*windScale,2.*(low.w-.5)+.6*(high.w-.5))*windScale;

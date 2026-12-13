@@ -58,8 +58,8 @@ vec3 eject(int source,float column,float parcel,out float age,out vec3 velocity)
         float delay=.006+parcel*((lip?.68+.52*parcel:.98)+.38*eddy.x);
         birth=entryTime(x)+delay;
         vec2 outward=lip?vec2(0.,1.):normalize(dir*vec2(.38,1.));
-        float width=reach(x,delay,outward.y)*(lip?1.:.69)+1.23*eddy.x;
-        if(lip)width+=crestShift(birth-landing-.071);
+        float width=lip?crestRadius(max(0.,birth-landing-.071),0.):.69*reach(x,delay,outward.y);
+        width+=1.23*eddy.x;
         base=flank(x)+advance(birth-landing)+outward*width;
         if(lip){
             drift=vec2(.74+1.07*dir.x,3.81+1.83*jet+5.91*exp(-5.33*delay))+eddy*3.8;
