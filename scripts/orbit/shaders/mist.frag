@@ -68,7 +68,7 @@ void main(){
         }
         if(below>0.){
             vec2 source=surfaceLight(p);
-            float focused=textureLod(causticMap,source/14.+.5,2.6).r;
+            float focused=textureLod(causticMap,source/wavePeriods.x+.5,1.8).r;
             float cloud=fbm(source*.23+vec2(.07,-.16)*swellTime);
             float light=(.06+3.63*focused)*sm(.38,.71,cloud)*whaleLight(p);
             energy.y+=weight*light*exp(-.098*d+.074*min(0.,p.y));

@@ -1,6 +1,6 @@
 in vec3 position;
 in vec2 uv;
-uniform vec3 pools[CASCADES];
+uniform vec4 pools[CASCADES];
 out float plunge;
 out vec2 rippleUV;
 out vec3 pos,surface,tangent;
@@ -52,16 +52,23 @@ void main(){
     plunge=0.;
     if(t<23.8 && abs(pos.x)<72.){
         for(int i=0;i<CASCADES;i++){
-            vec2 delta=(pos.xz-pools[i].xz)/(1.58+4.83*pools[i].y);
-            float r2=dot(delta,delta);
-            if(r2<1.)plunge+=sq(1.-r2);
-        }
-        plunge*=sm(23.8,23.51,t);
-        if(plunge>0.){
-            vec2 foam=textureLod(noiseField,pos.xz*.012+.029*swellTime,1.).ba-.5;
-            pos.y+=plunge*(.14+.74*foam.x);
-            dx.yz+=plunge*foam*.7;
-            dz.y+=plunge*foam.y;
+            vec2 delta=pos.xz-pools[i].xy;
+            if(dot(delta,delta)>64.)continue;
+            vec2 flow=pools[i].zw;
+            float reach=1.42+4.41*length(flow);
+            vec2 churn=textureLod(noiseField,pos.xz*.013-.026*flow*swellTime,1.).ba-.5;
+            vec2 local=delta/reach-.27*flow;
+            local-=.52*flow*dot(flow,local);
+            float r=max(.035,length(local)+.49*churn.x);
+            float pressure=sm(1.27,.24,r)*sm(23.8,23.51,t);
+            float phase=17.2*r-4.73*swellTime;
+            float crest=exp(-sq((r-.38)*4.37));
+            float foam=pressure*(.58+.68*crest+1.36*churn.y)*(.46+.54*sm(.06,.31,r));
+            plunge+=foam;
+            pos.y+=pressure*(.27*crest-.24*sm(.4,.05,r)+.096*sin(phase)+.73*churn.x);
+            vec2 slope=pressure*(.39*cos(phase)*local/max(.31,r)+1.47*churn);
+            dx.y+=slope.x;
+            dz.y+=slope.y;
         }
     }
     tangent=dx;

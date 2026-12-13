@@ -7,8 +7,8 @@ import lightUrl from './media/irradiance.bin?url';
 import modelUrl from './media/archipelago.glb?url';
 import { aim, breachOffset, guide, sprayTime, waveTime, worldTime } from './flight.ts';
 import {
-  droplets, flock, grid, instances, islands, jellyfish, landmarks, noiseTextures, placement, school, seaGrid, sun, trail,
-  windSpectrum,
+  droplets, flock, grid, instances, islands, jellyfish, landmarks, noiseTextures, placement, runoff, school, seaGrid, sun, trail,
+  wavePeriods, windSpectrum,
 } from './geometry.ts';
 import { ease, eclipseAmount, FPS, orbitTime, resolution } from './motion.ts';
 import common from './shaders/common.glsl?raw';
@@ -27,9 +27,12 @@ import surge from './shaders/surge.glsl?raw';
 import causticVertex from './shaders/caustics.vert?raw';
 import causticFragment from './shaders/caustics.frag?raw';
 import foamFragment from './shaders/foam.frag?raw';
+import fourier from './shaders/fourier.glsl?raw';
+import transformFragment from './shaders/fourier.frag?raw';
 import wavesFragment from './shaders/waves.frag?raw';
 import oceanVertex from './shaders/ocean.vert?raw';
 import oceanFragment from './shaders/ocean.frag?raw';
+import cascade from './shaders/cascade.glsl?raw';
 import fallsVertex from './shaders/falls.vert?raw';
 import fallsFragment from './shaders/falls.frag?raw';
 import wildlifeVertex from './shaders/wildlife.vert?raw';
@@ -41,6 +44,8 @@ import trailFragment from './shaders/trail.frag?raw';
 import breach from './shaders/breach.glsl?raw';
 import sheetVertex from './shaders/sheet.vert?raw';
 import sheetFragment from './shaders/sheet.frag?raw';
+import sprayShader from './shaders/spray.glsl?raw';
+import runoffVertex from './shaders/runoff.vert?raw';
 import sprayVertex from './shaders/spray.vert?raw';
 import sprayFragment from './shaders/spray.frag?raw';
 import eclipseShader from './shaders/eclipse.glsl?raw';
@@ -146,8 +151,15 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
   const jitter = [[1, -3], [-3, 3], [5, -7], [-5, -1], [3, 5], [-1, -5], [7, 1], [-7, 7]] as const;
   let sample = 0;
   let lastFrame = -1;
-  const ripples = new THREE.WebGLRenderTarget(512, 512, {
-    ...settings, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, depthBuffer: false, anisotropy,
+  const spectrum = windSpectrum();
+  textures.add(spectrum);
+  const sizeFFT = spectrum.image.width;
+  const ping = new THREE.WebGLRenderTarget(sizeFFT, 2 * sizeFFT, {
+    type: settings.type, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+  });
+  const pong = ping.clone();
+  const ripples = new THREE.WebGLRenderTarget(sizeFFT, sizeFFT, {
+    ...settings, count: 3, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, depthBuffer: false, anisotropy,
   });
   const caustics = new THREE.WebGLRenderTarget(512, 512, {
     format: THREE.RedFormat, depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
@@ -226,8 +238,10 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
   const stone = asset('Island').material;
   const trailLength = 7200;
   const uniforms = {
-    t: { value: 0 }, swellTime: { value: 0 }, sprayTime: { value: 0 },
-    causticMap: { value: caustics.texture }, foamMap: { value: foam.texture }, spectrum: { value: windSpectrum() }, slopes: { value: ripples.texture }, flash: { value: 0 }, focal: { value: 0 },
+    t: { value: 0 }, swellTime: { value: 0 }, sprayTime: { value: 0 }, sprayShutter: { value: new THREE.Vector3() },
+    causticMap: { value: caustics.texture }, foamMap: { value: foam.texture }, flash: { value: 0 }, focal: { value: 0 },
+    spectrum: { value: spectrum }, wavePeriods: { value: wavePeriods }, field: { value: pong.texture }, span: { value: 0 },
+    displacement: { value: ripples.textures[0] }, chopMap: { value: ripples.textures[1] }, slopes: { value: ripples.textures[2] },
     vp: { value: new THREE.Matrix4() }, invVP: { value: new THREE.Matrix4() },
     eye: { value: new THREE.Vector3() }, lightDir: { value: sun }, guide: { value: new THREE.Vector3() },
     noiseField: { value: noise }, cliffLight: { value: cliffLight }, probes: { value: probes }, probeGrid: { value: new THREE.Vector2(pitch, centerZ) },
@@ -265,7 +279,7 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     return material;
   }
 
-  function add<T extends THREE.Mesh | THREE.Points>(object: T, layer = 0) {
+  function add<T extends THREE.Mesh | THREE.Points | THREE.LineSegments>(object: T, layer = 0) {
     geometries.add(object.geometry);
     object.layers.set(layer);
     object.frustumCulled = false;
@@ -277,15 +291,38 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
   const alpha = { transparent: true, depthWrite: false };
   const skyDome = add(new THREE.Mesh(sky.geometry, shader(surge + screenVertex, skyFragment, { depthWrite: false })));
   skyDome.renderOrder = 3;
-  function screen(fragment: string) {
-    const pass = new THREE.Mesh(eclipse.geometry, shader(surge + screenVertex, fragment, backdrop));
+  function screen(fragment: string, vertex = surge + screenVertex) {
+    const pass = new THREE.Mesh(eclipse.geometry, shader(vertex, fragment, backdrop));
     geometries.add(pass.geometry);
     pass.frustumCulled = false;
     return pass;
   }
   const bubbles = screen(foamFragment);
-  const waves = screen(wavesFragment);
-  const rays = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5, 192, 192), shader(causticVertex, causticFragment, {
+  const quad = 'in vec3 position; void main(){ gl_Position=vec4(position.xy,0.,1.); }';
+  const transform = screen(fourier + transformFragment, quad);
+  const waves = screen(fourier + wavesFragment, quad);
+  if (!hdr) transform.material.defines.PACKED = waves.material.defines.PACKED = 1;
+
+  function simulateWaves() {
+    uniforms.span.value = 0;
+    uniforms.field.value = pong.texture;
+    renderer.setRenderTarget(ping);
+    renderer.render(transform, camera);
+    let input = ping;
+    for (const axis of [1, -1]) {
+      for (let span = 4; span <= sizeFFT; span *= 4) {
+        uniforms.span.value = axis * span;
+        uniforms.field.value = input.texture;
+        input = input === ping ? pong : ping;
+        renderer.setRenderTarget(input);
+        renderer.render(transform, camera);
+      }
+    }
+    uniforms.field.value = input.texture;
+    renderer.setRenderTarget(ripples);
+    renderer.render(waves, camera);
+  }
+  const rays = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25, 384, 384), shader(causticVertex, causticFragment, {
     ...backdrop, transparent: true, blending: THREE.AdditiveBlending,
   }));
   rays.frustumCulled = false;
@@ -394,24 +431,33 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     project(camera);
   }
   const outlets = asset('Citadel').userData.falls as [number, number, number, number, number, number][];
-  const streams = outlets.map(([x, y, z, dx, width, dz]) => {
+  const pools = new Float32Array(outlets.length * 4);
+  const streams = outlets.map(([x, y, z, dx, width, dz], i) => {
     const reach = 1.95 * Math.sqrt(y / 4.905) + 0.13;
-    return [x, y, z, x + dx * reach + 1.06, width, z + dz * reach + 0.32];
+    const px = x + dx * reach + 1.06;
+    const pz = z + dz * reach + 0.32;
+    pools.set([px, pz, width * dx, width * dz], i * 4);
+    return [x, y, z, px, width, pz];
   });
-  const ocean = add(new THREE.Mesh(seaGrid(440), shader(surge + oceanVertex, oceanFragment, {
+  const aboveWater = shader(surge + oceanVertex, oceanFragment, {
     defines: { CASCADES: streams.length },
-    uniforms: { ...uniforms, pools: { value: new Float32Array(streams.flatMap((row) => row.slice(3))) } },
-  })), 1);
+    uniforms: { ...uniforms, pools: { value: pools } },
+  });
+  // Restrict fragment discard to the dive so the GPU can reject hidden water early.
+  const dive = shader(surge + oceanVertex, oceanFragment, {
+    defines: { ...aboveWater.defines, DIVE: 1 }, uniforms: aboveWater.uniforms,
+  });
+  const ocean = add(new THREE.Mesh(seaGrid(440), aboveWater), 1);
   ocean.renderOrder = 2;
 
-  const stream = new THREE.PlaneGeometry(2, 1, 24, 108).translate(0, 0.5, 0);
+  const stream = new THREE.PlaneGeometry(1, 1, 24, 48);
   const falls = add(new THREE.Mesh(
     instances(stream, streams, 'origin', 'pool'),
-    shader(fallsVertex, fallsFragment, alpha),
+    shader(surge + cascade + fallsVertex, cascade + fallsFragment, { ...alpha, side: THREE.FrontSide }),
   ), 4);
   const spume = add(new THREE.Points(
-    instances(droplets(3072), streams, 'origin', 'pool'),
-    shader(surge + fallsVertex, sprayFragment, { ...alpha, defines: { DROPS: 1 } }),
+    instances(droplets(5120), streams, 'origin', 'pool'),
+    shader(surge + cascade + sprayShader + fallsVertex, sprayFragment, { ...alpha, defines: { DROPS: 1 } }),
   ), 1);
   const animals = shader(wildlifeVertex, wildlifeFragment);
   const birds = add(new THREE.Mesh(instances(asset('Gull').geometry, flock(), 'start', 'flight'), animals), 1);
@@ -421,9 +467,23 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     ...alpha, blending: THREE.AdditiveBlending,
   })), 1);
   const sheet = add(new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 1, 768, 116), shader(breach + sheetVertex, sheetFragment, alpha),
+    new THREE.PlaneGeometry(1, 1, 768, 116), shader(surge + breach + sheetVertex, sheetFragment, alpha),
   ), 1);
-  const spray = add(new THREE.Points(droplets(112000), shader(surge + breach + sprayVertex, sprayFragment, alpha)), 1);
+  const spray = add(new THREE.Points(droplets(112000), shader(surge + breach + sprayShader + sprayVertex, sprayFragment, alpha)), 1);
+  const { drops, filaments } = runoff(whale, poseWhale);
+  const runoffSpray = add(new THREE.Points(drops, shader(sprayShader + runoffVertex, sprayFragment, alpha)), 1);
+  const rivulets = add(new THREE.LineSegments(filaments, shader(
+    sprayShader + runoffVertex, 'in vec4 light; out vec4 frag; void main(){frag=light;}',
+    { ...alpha, defines: { STREAMS: 1 } },
+  )), 1);
+
+  function poseWhale(t: number) {
+    motion.time = Math.min(t, 29.9999);
+    mixer.update(0);
+    breachOffset(t, whale.skeleton.bones[0]!.position, model.scene.position);
+    model.scene.updateMatrixWorld();
+    whale.skeleton.update();
+  }
 
   const frustum = new THREE.Frustum();
   const mirrorFrustum = new THREE.Frustum();
@@ -462,13 +522,10 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
         0.46 * Math.exp(-(((t - 18.92) / 0.16) ** 2)) + 0.13 * Math.exp(-(((t - 21.15) / 0.25) ** 2));
     guide(t, uniforms.guide.value);
     animal.visible = t >= 9.8;
-    if (animal.visible) {
-      motion.time = Math.min(t, 29.9999);
-      mixer.update(0);
-      breachOffset(t, whale.skeleton.bones[0]!.position, model.scene.position);
-      model.scene.updateMatrixWorld();
-      whale.skeleton.update();
-    }
+    ocean.material = t > 23.4 ? dive : aboveWater;
+    if (animal.visible) poseWhale(t);
+    runoffSpray.visible = t > 12.58 && t < 20.9;
+    rivulets.visible = t > 12.58 && t < 15.9;
     aim(camera, t, aspect, head.matrixWorld, look);
     // History tracks camera motion, excluding the subpixel sampling pattern.
     uniforms.reproject.value.copy(previousVP).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
@@ -495,7 +552,7 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     fish.visible = t > 23.4;
     medusae.visible = t > 23.86;
     spark.visible = t > 0.48 && t < 5.52;
-    sheet.visible = (t > 12.3 && t < 18.6) || (t > 20 && t < 22.4);
+    sheet.visible = (t > 7.6 && t < 10.96) || (t > 12.3 && t < 18.6) || (t > 20 && t < 22.4);
     spray.visible = t < 11.55 || t > 12;
   }
 
@@ -544,17 +601,22 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     const delta = seconds - lastFrame;
     const elapsed = !resized && delta > 0 && delta < 0.1 ? delta : 0;
     animate(t, aspect, reduced, elapsed);
-    if (!reduced) {
+    if (reduced) uniforms.sprayShutter.value.setScalar(0);
+    else {
       // A 180° shutter exposes for half a film frame, even if a render was late.
-      aim(shutter, worldTime(seconds - 0.5 / FPS), aspect, head.matrixWorld, look);
+      const open = seconds - 0.5 / FPS;
+      const before = worldTime(open);
+      uniforms.sprayShutter.value.set(
+        uniforms.swellTime.value - waveTime(open), uniforms.sprayTime.value - sprayTime(before), t - before,
+      );
+      aim(shutter, before, aspect, head.matrixWorld, look);
       uniforms.shutterVP.value.copy(previousVP).invert().premultiply(shutter.matrixWorldInverse).premultiply(shutter.projectionMatrix);
     }
     uniforms.focal.value = h * camera.projectionMatrix.elements[5] * 0.5;
     direction.copy(sun).add(camera.position).project(camera);
     uniforms.sunUV.value.set(direction.x * 0.5 + 0.5, direction.y * 0.5 + 0.5);
 
-    renderer.setRenderTarget(ripples);
-    renderer.render(waves, camera);
+    simulateWaves();
     if (animal.visible) {
       castWhaleShadow(t);
       renderer.setRenderTarget(caustics);
@@ -616,7 +678,7 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     mixer.uncacheRoot(model.scene);
     for (const { field } of cliffs) field.dispose();
     for (const resource of [...materials, ...geometries, ...textures, frame, developed, resolved, prior, exposure, priorExposure,
-      ripples, foam, caustics, mirror, transmission, shadow, dynamicShadow, mist, history]) resource.dispose();
+      ping, pong, ripples, foam, caustics, mirror, transmission, shadow, dynamicShadow, mist, history]) resource.dispose();
     for (const texture of textures) {
       if (typeof ImageBitmap !== 'undefined' && texture.image instanceof ImageBitmap) texture.image.close();
     }
@@ -628,7 +690,8 @@ function assemble(renderer: THREE.WebGLRenderer, model: GLTF, light: ArrayBuffer
     cacheShadows();
     renderer.initRenderTarget(dynamicShadow);
     camera.layers.enableAll();
-    await Promise.all([scene, bubbles, waves, rays, volume, resolve, meter, lens, finish].map((pass) => renderer.compileAsync(pass, camera)));
+    await Promise.all([scene, bubbles, transform, waves, rays, volume, resolve, meter, lens, finish]
+      .map((pass) => renderer.compileAsync(pass, camera)));
     renderer.setRenderTarget(foam);
     renderer.render(bubbles, camera);
     // Prime the GPU pipelines and textures before starting the flight clock.

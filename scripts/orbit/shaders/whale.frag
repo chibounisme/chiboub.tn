@@ -160,8 +160,7 @@ void main() {
     vec4 pore=texture(grain,q*1.77);
 
     vec3 drainage=vec3(p.x-.51*p.y,p.y+.51*p.x,p.z);
-    float elapsed=t-15.;
-    float flow=.038*elapsed+.054*max(elapsed-3.8,0.);
+    float flow=.034*(sprayTime-13.6);
     drainage.xz+=.04*(large.xy-.5)+.018*(broad.zw-.5);
     vec4 film=texture(grain,drainage*vec3(.64,.065,.68)+vec3(.005*large.x,flow,.007*large.y));
     vec4 rivulet=texture(grain,drainage*vec3(.21,.03,.25)+vec3(.01*broad.x,flow*.39,.0));
@@ -262,19 +261,24 @@ void main() {
     if (abs(offset.x)<4.3 && abs(offset.y)<4.2) col=cornea(col,offset,.52*fine.z+.48*mid.y);
     float dropArea=close*sm(.98,1.37,length(offset));
     if (dropArea>0.) {
-        vec2 droplets=drainage.xy*vec2(49.,42.)+vec2(.0,.31*t);
-        droplets+=.32*(fine.xy-.5);
-        vec4 seed=textureLod(noiseField,(floor(droplets)+.5)/256.,0.);
-        vec2 local=fract(droplets)-.5-.62*(seed.xy-.5);
-        local.y*=.93-.31*sq(seed.z);
-        local.x+=.085*local.y;
-        float radius=.044+.157*sm(.46,.76,seed.b);
-        vec2 center=local/radius;
-        float r=length(center);
-        float mask=sm(.47,.73,seed.a)*sm(1.06,.72,r)*dropArea*(.31+.69*film.b);
-        float shine=exp(-sq(4.7*length(center-vec2(-.37,.41))));
-        float rim=exp(-sq(8.1*(r-.74)))*sm(-.28,-.79,center.y);
-        col+=mask*(vec3(.91,.93,1.)*(shine+.37*rim)-.61*col);
+        vec2 drops=drainage.xy*vec2(42.,36.)+vec2(0.,4.6*(sprayTime-13.9));
+        drops+=.23*(fine.xy-.5);
+        vec4 seed=textureLod(noiseField,(floor(drops)+.5)/256.,0.);
+        vec2 local=fract(drops)-.5-.56*(seed.xy-.5);
+        local.y*=1.-.29*trail;
+        local.x+=.12*local.y;
+        vec2 center=local/(.047+.129*sm(.36,.77,seed.b));
+        float r2=dot(center,center);
+        float mask=sm(.51,.78,seed.a)*sm(1.,.42,r2)*dropArea*(.44+.56*wet);
+        if(mask>.001){
+            vec3 slope=cross(lat,geom)*center.x+lat*center.y;
+            vec3 beadNormal=normalize(n*sqrt(max(.04,1.-r2))+.83*slope);
+            vec3 ray=reflect(-v,beadNormal);
+            float reflectance=.021+.979*fifth(1.-sat(dot(beadNormal,v)));
+            float glint=pow(sat(dot(ray,light)),84.);
+            vec3 reflection=environment(ray,.136)+key*glint*3.6;
+            col=mix(col,col*.71+reflection*min(.36,reflectance),mask);
+        }
     }
     vec3 glow=vec3(.054,.28,.31)*edge*(.14+.86*wrap);
     glow+=vec3(.17,.47,.43)*shafts*sm(.04,.81,n.y)*(.58+.42*mid.w);
