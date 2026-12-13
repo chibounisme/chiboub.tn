@@ -5,11 +5,17 @@ uniform sampler2D sceneMap,scattering,exposure;
 uniform highp sampler2D sceneDepth;
 uniform mat4 shutterVP;
 uniform vec2 sunUV;
-uniform float focal,paperWhite,fadeIn;
+uniform float focal,focusDistance,paperWhite,fadeIn,grainFrame;
 
 vec3 imageAt(vec2 p) {
     float radius=1.;
     float z=textureLod(sceneDepth,p,0.).r;
+    float size=min(viewSize.x,viewSize.y);
+    if(t>14.2 && t<19.35){
+        float aperture=.013*sm(14.2,16.2,t)*sm(19.35,17.85,t);
+        float defocus=max(0.,abs(1./viewDepth(z)-1./focusDistance)-.025);
+        radius=max(1.,min(size*.013,focal*aperture*defocus));
+    }
     // During the dive the lens stays focused beyond the water touching the glass.
     if(t>23.32 && t<24.5){
         float aperture=.005*sm(23.32,23.67,t)*sm(24.5,24.04,t);
@@ -17,30 +23,57 @@ vec3 imageAt(vec2 p) {
         radius=max(radius,focal*aperture*max(0.,1./viewDepth(z)-1./6.)+wet*viewSize.y*.0026);
     }
     float level=log2(radius);
-    vec3 c=textureLod(sceneMap,p,level).rgb;
-    if((t<12.5 || t>21.6) && !reduced){
+    vec4 c=textureLod(sceneMap,p,level);
+    if(radius>1.){
+        vec2 disk=vec2(.49*radius,0.);
+        vec3 sum=c.rgb;
+        for(int i=0;i<6;i++){
+            sum+=textureLod(sceneMap,p+disk/viewSize,level-1.).rgb;
+            disk=mat2(.5,.8660254,-.8660254,.5)*disk;
+        }
+        c.rgb=mix(c.rgb,sum/7.,sm(1.,2.,radius));
+    }
+    if(!reduced){
+        float limit=mix(.016,.0025,sm(5.95,7.55,t))+.043*sm(4.65,5.55,t)*sm(6.4,5.93,t);
+        limit+=.0045*sm(12.6,14.45,t)*sm(20.23,19.3,t)+.0035*sm(23.5,24.74,t);
+        float sweep=sm(1.2,2.6,t)*sm(6.8,6.04,t);
+        if(sweep>0.){
+            // Probe along the motion of nearby architecture so thin rails also blur into the sky.
+            vec4 rail=shutterVP*vec4(p*2.-1.,1.-2.*clipRange.x/6.5,1.);
+            vec2 v=rail.xy/rail.w*.5+.5-p;
+            v*=min(1.,limit*size/max(.001,length(v*viewSize)));
+            float front=z;
+            for(int i=1;i<=2;i++){
+                vec2 delta=v*(float(i)*.24);
+                front=min(front,min(textureLod(sceneDepth,p+delta,0.).r,textureLod(sceneDepth,p-delta,0.).r));
+            }
+            z=mix(z,front,sweep);
+        }
         vec4 before=shutterVP*vec4(p*2.-1.,2.*z-1.,1.);
-        vec2 offset=(before.xy/before.w*.5+.5-p)*(sm(12.5,11.5,t)+sm(21.6,23.,t));
+        if(before.w<=0.)return c.rgb;
+        vec2 offset=before.xy/before.w*.5+.5-p;
         float span=length(offset*viewSize);
-        if(span>radius){
-            float extent=min(span,.007*viewSize.y);
-            int taps=int(ceil(.5*extent/radius));
+        float extent=min(span,limit*size);
+        if(extent>radius){
+            int taps=min(12,int(ceil(.5*extent/radius)));
             vec2 stepUV=offset*(extent/span)/float(2*taps+1);
-            vec3 blur=c;
+            float sampleLevel=max(level,log2(extent/float(2*taps+1)));
+            vec3 blur=c.rgb;
+            float total=1.;
             for(int i=1;i<=taps;i++){
                 vec2 shift=stepUV*float(i);
-                blur+=textureLod(sceneMap,p+shift,level).rgb+textureLod(sceneMap,p-shift,level).rgb;
+                vec4 a=textureLod(sceneMap,p+shift,sampleLevel);
+                vec4 b=textureLod(sceneMap,p-shift,sampleLevel);
+                // Resolved alpha stores log depth.
+                vec2 dz=vec2(a.a,b.a)-c.a;
+                vec2 w=mix(1./(1.+3200.*dz*dz),vec2(1.),sweep);
+                blur+=a.rgb*w.x+b.rgb*w.y;
+                total+=w.x+w.y;
             }
-            return mix(c,blur/float(2*taps+1),sm(1.,2.,span/radius));
+            return mix(c.rgb,blur/total,sm(1.,2.,extent/radius));
         }
     }
-    if(t>14.7 && t<19.){
-        float focus=textureLod(sceneDepth,vec2(.5),0.).r;
-        float falloff=abs(z-focus)/max(1.-focus,.0001);
-        float blur=sm(.014,.27,falloff)*sm(14.7,16.68,t)*sm(19.,17.72,t);
-        if(blur>.03)return textureLod(sceneMap,p,2.77*blur).rgb;
-    }
-    return c;
+    return c.rgb;
 }
 
 vec3 localLight(vec2 at){
@@ -74,32 +107,37 @@ vec3 develop(vec2 coord) {
     float gain=exp2(ev);
     float radius=clamp(log2(min(viewSize.x,viewSize.y)/800.),-1.2,1.4);
     vec3 glow=vec3(0.);
+    float halo=0.;
     for(int i=0;i<5;i++){
         vec3 tap=textureLod(sceneMap,at,radius+1.82+1.29*float(i)).rgb;
-        float bright=sm(.095,1.47,lum(tap)*gain);
-        glow+=tap*(.007+.039*bright);
+        float bright=sm(.31,1.9,lum(tap)*gain);
+        glow+=tap*(.003+.032*bright);
+        if(i<2)halo+=max(0.,lum(tap-col))*bright;
     }
     vec3 light=localLight(at);
     col=col*(.972-light.z/(1.+2.*lum(col)))+glow;
     col+=vec3(.082,.145,.16)*veil*(.23+.67*fbm(coord*12.+t));
-    col+=vec3(1.,.58,.29)*light.x+vec3(.239,.805,1.)*light.y;
-    col*=mix(vec3(1.),vec3(.84,.95,1.03),submersion);
+    col+=vec3(1.,.49,.193)*light.x+vec3(.31,.85,1.)*light.y;
     if(submersion<1.) {
         vec2 dst=(at-sunUV)*viewSize/viewSize.y;
         float sun=sm(.52,.38,max(abs(sunUV.x-.5),abs(sunUV.y-.5)));
-        float flare=sm(.48,2.,lum(textureLod(sceneMap,sunUV,4.8).rgb))*sun;
-        col+=warm*flare*(1.-submersion)*(.076*exp(-349.*abs(dst.y)-4.*abs(dst.x))+.132*exp(-8.*length(dst)));
+        float flare=sm(1.3,4.,lum(textureLod(sceneMap,sunUV,radius+3.6).rgb))*sun;
+        col+=warm*flare*(1.-submersion)*(.067*exp(-349.*abs(dst.y)-4.*abs(dst.x))+.086*exp(-8.*length(dst)));
     }
     col+=vec3(1.,.65,.33)*light.x*1.25*sm(2.79,.36,t);
-    return col*gain;
+    col+=vec3(.053,.012,.002)*(1.-submersion)*halo/(1.+halo);
+    col*=gain;
+    vec3 fill=mix(vec3(.86,.95,1.02),vec3(.76,.83,.98),submersion);
+    vec3 key=mix(vec3(1.09,.98,.81),vec3(.91,1.06,1.03),submersion);
+    return col*mix(fill,key,sm(.025,.42,lum(col)));
 }
 
 vec3 grade(vec3 c){
     c=max(vec3(0.),c);
     float y=lum(c);
-    c=mix(vec3(y),c,1.014-.19*sm(.81,5.3,y));
+    c=mix(vec3(y),c,1.035-.29*sm(.72,5.3,y));
     c=clamp(c,vec3(0.),vec3(64.));
-    c=c*(c+.009)/(c*(c+.30)+.047);
+    c=c*(c+.012)/(c*(c+.34)+.044);
     if(paperWhite<1.){
         float peak=max(y-.41,0.);
         c*=1.+2.23*peak/(peak+2.24);
@@ -134,6 +172,8 @@ void main() {
     col*=1.-.68*dot(uv-.5,uv-.5);
     vec3 rgb=grade(col);
     rgb=(rgb+vec3(.006,.009,.012)*(1.-rgb))*paperWhite;
-    rgb+=(noise(gl_FragCoord.xy)-.5)*.008;
+    vec2 grain=textureLod(noiseField,(gl_FragCoord.xy+grainFrame*vec2(73.,139.))/256.,0.).rg;
+    float tone=sat(lum(rgb)/paperWhite);
+    rgb+=(grain.x+grain.y-1.)*(.006+.029*tone*(1.-tone))*paperWhite;
     color=vec4(rgb*fadeIn,1.);
 }

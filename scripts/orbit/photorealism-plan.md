@@ -25,7 +25,7 @@ The previous 60-second cut opened on a timer. A viewer could miss the opening be
 2. Retain the route through the arch and dial in the [30-second cut](./README.md#timing). Ease the lens and dolly together, track the whale’s eye and join the last pulse to the eclipse.
 3. Bake diffuse transport in C++ against the actual island placements and architecture. Store the static result on vertices because the towers have no lightmap UVs. Use directional probes for moving objects and repeated geometry. Keep direct shadows, wet reflections, spray and light shafts live.
 4. Compose a recurring theme around the flight. Place sounds at their sources, let thunder follow the flash and carry surface sound into the dive through a low-pass filter. Deliver one stereo mix for sample-accurate playback.
-5. Check the camera at 60 Hz, render the transitions at landscape and portrait sizes, measure audio levels and verify recovery, replay, resizing, reduced motion and silent playback.
+5. Check the camera at 30 fps and halfway through each frame, render the transitions at landscape and portrait sizes, measure audio levels and verify recovery, replay, resizing, reduced motion and silent playback.
 
 ### How the outdoor scene differs
 
