@@ -1,7 +1,8 @@
 uniform highp sampler2D sceneDepth;
-uniform mat4 invVP,reproject;
-uniform sampler2D history;
-uniform float historyWeight,focal;
+uniform sampler2D chopMap;
+uniform highp sampler3D grain;
+uniform mat4 invVP;
+uniform float focal;
 uniform vec2 viewSize;
 in vec2 uv;
 in float submersion;
@@ -22,7 +23,8 @@ float obscurance(ivec2 center,float depth,float jitter){
     vec3 left=-separation(center,ivec2(-1,0),ray,depth);
     vec3 up=separation(center,ivec2(0,1),ray,depth);
     vec3 down=-separation(center,ivec2(0,-1),ray,depth);
-    vec3 normal=normalize(cross(abs(left.z)<abs(right.z)?left:right,abs(up.z)<abs(down.z)?up:down));
+    vec3 normal=cross(abs(left.z)<abs(right.z)?left:right,abs(up.z)<abs(down.z)?up:down);
+    normal*=inversesqrt(max(1.e-20,dot(normal,normal)));
     float radius=min(1.55,.083*depth);
     float span=radius*focal/depth;
     float angle=jitter*2.*PI;
@@ -40,55 +42,48 @@ float obscurance(ivec2 center,float depth,float jitter){
 }
 
 void main(){
-    ivec2 center=ivec2(uv*viewSize);
+    ivec2 center=min(ivec2(uv*viewSize),ivec2(viewSize)-1);
     float z=texelFetch(sceneDepth,center,0).r;
     vec4 v=invVP*vec4(uv*2.-1.,2.*z-1.,1.);
     vec3 dir=normalize(v.xyz);
     float range=length(v.xyz)/max(.0001,v.w);
-    float below=submersion;
-    float span=min(range,mix(164.,21.,below));
-    float stride=span/float(STEPS);
-    // Rotate four evenly spaced offsets per 2x2 block to break up diagonal bands.
+    // Keep four stratified offsets stable across frames, including during disocclusion.
     vec2 quad=gl_FragCoord.xy*.5;
-    float phase=noise(floor(quad)+.5)+dot(fract(quad),vec2(.5,1.));
-    float jitter=fract(64.37*swellTime+phase);
-    vec2 energy=vec2(0.);
+    float jitter=fract(noise(floor(quad)+.5)+dot(fract(quad),vec2(.5,1.)));
+    bool below=submersion>.5;
+    float extinction=below?.085:.009;
+    float span=min(range,below?48.:164.);
+    float mass=1.-exp(-extinction*span);
+    float energy=0.;
     for(int i=0;i<STEPS;i++){
         float u=(float(i)+jitter)/float(STEPS);
-        float d=span*smoothstep(0.,1.,u);
-        // The smoothstep derivative accounts for shorter steps at both ends of the ray.
-        float weight=6.*u*(1.-u);
+        // Equal optical weights put more samples near the lens.
+        float d=-log(1.-mass*u)/extinction;
         vec3 p=eye+d*dir;
-        if(below<1.){
-            float moisture=fbm(p.xz*.079+vec2(.091,-.023)*t);
-            float fog=(.16+exp(-.117*max(0.,p.y)))*(.31+1.16*moisture);
-            float visibility=sunlight(p);
-            if(t>12. && t<21.5)visibility*=whaleLight(p);
-            energy.x+=weight*visibility*fog*sm(-.47,1.13,p.y)*exp(-.009*d);
-        }
-        if(below>0.){
+        float visible=whaleLight(p);
+        if(below){
             vec2 source=surfaceLight(p);
-            float focused=textureLod(causticMap,source/wavePeriods.x+.5,1.8).r;
-            float cloud=fbm(source*.23+vec2(.07,-.16)*swellTime);
-            float light=(.06+3.63*focused)*sm(.38,.71,cloud)*whaleLight(p);
-            energy.y+=weight*light*exp(-.098*d+.074*min(0.,p.y));
+            vec2 slope=(textureLod(chopMap,source/wavePeriods.x,1.6).rg-.5)*.5;
+            vec3 n=normalize(vec3(slope.x,1.,slope.y));
+            vec3 ray=-refract(-lightDir,n,1./ior);
+            vec3 sun=waterSun();
+            // Project back to the caustic plane and widen the footprint away from focus.
+            float offset=.5*eye.y-p.y;
+            vec2 at=source-surfaceLight(eye)+offset*(ray.xz/ray.y-sun.xz/sun.y);
+            float focus=textureLod(causticMap,at/wavePeriods.x+.5,log2(1.5+abs(offset))).r;
+            focus*=exp(.084*min(0.,p.y));
+            vec3 drift=p-vec3(.053,.003,.026)*t;
+            float density=textureLod(grain,drift*vec3(.01,.008,.005),0.).a;
+            float phase=1.+sq(.72)-1.44*dot(dir,ray);
+            energy+=visible*focus*(.18+1.68*sm(.3,.7,density))*(.004+.0023/(phase*sqrt(phase)));
+        }else{
+            float moisture=fbm((p.xz-vec2(.38,.925)*t)*.079);
+            float fog=(.16+exp(-.117*max(0.,p.y)))*(.31+1.16*moisture);
+            energy+=visible*sunlight(p)*fog*sm(-.47,1.13,p.y);
         }
     }
-    float sun=pow(sat(dot(dir,lightDir)),14.);
-    float air=energy.x*stride*(.00024+.0037*sun);
-    float sea=.101*energy.y*stride*(.039+.94*pow(sat(dot(dir,waterSun())),7.));
-    // Reuse the depth-aware history for both scattering terms and contact shade.
-    vec3 light=vec3(air*(1.-below),sea*below,obscurance(center,viewDepth(z),jitter));
-    if(historyWeight>0.){
-        vec4 prev=reproject*vec4(uv*2.-1.,2.*z-1.,1.);
-        vec3 q=prev.xyz/prev.w*.5+.5;
-        if(prev.w>0. && min(min(q.x,q.y),q.z)>0. && max(max(q.x,q.y),q.z)<=1.){
-            vec4 past=textureLod(history,q.xy,0.);
-            float match=sm(.016,.003,abs(depthKey(q.z)-past.a));
-            match*=sm(.002,.23,abs(below-.5))*historyWeight;
-            light.xy=mix(light.xy,past.xy,match*sm(.13,.023,length(light.xy-past.xy)));
-            light.z=mix(light.z,clamp(past.z,light.z-.12,light.z+.12),match);
-        }
-    }
-    frag=vec4(light,depthKey(z));
+    energy*=mass/(extinction*float(STEPS));
+    float air=below?0.:energy*(.00017+.0023*pow(sat(dot(dir,lightDir)),14.));
+    float sea=below?energy:0.;
+    frag=vec4(air,sea,obscurance(center,viewDepth(z),jitter),depthKey(z));
 }
