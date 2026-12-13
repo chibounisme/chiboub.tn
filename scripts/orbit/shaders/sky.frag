@@ -1,6 +1,7 @@
 uniform sampler2D bands,clouds,discharge;
 uniform mat4 invVP;
 in vec2 uv;
+in float submersion;
 out vec4 frag;
 
 float ringDepth(float r) {
@@ -73,7 +74,7 @@ vec3 storm(vec3 c,vec3 ray){
 
 void main(){
     vec3 d=normalize((invVP*vec4(uv*2.-1.,1.,1.)).xyz);
-    if(t>24.5 || (t>23.35 && d.y<0.)) {
+    if(mirrorPass==0 && t>23.35 && (submersion>=.999 || d.y<max(0.,-eye.y*.001))) {
         frag=vec4(seaFog(vec3(0.),d,200.),1.);
         return;
     }

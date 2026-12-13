@@ -76,7 +76,7 @@ it('allows only the bundled module on the Orbit page', () => fixture(async (root
 }));
 
 it('allows only the bundled Orbit scene and score, even with a movie in the manifest', () => fixture(async (root) => {
-  const orbit = { file: 'assets/orbit.js', assets: ['assets/scene.glb', 'assets/score.mp3'] };
+  const orbit = { file: 'assets/orbit.js', assets: ['assets/scene.glb', 'assets/irradiance.bin', 'assets/score.mp3'] };
   for (const file of orbit.assets) await writeFile(join(root, file), 'asset');
   await expect(checkOutput(root)).rejects.toThrow('Unexpected published file');
   await expect(checkOutput(root, orbit)).resolves.toBeUndefined();
@@ -88,4 +88,22 @@ it('allows only the bundled Orbit scene and score, even with a movie in the mani
 it('limits compressed HTML size', () => fixture(async (root) => {
   await writeFile(join(root, 'index.html'), page(randomBytes(100 * 1024).toString('hex')));
   await expect(checkOutput(root)).rejects.toThrow('HTML budget exceeded');
+}));
+
+it('exempts only Orbit from HTML, CSS and image budgets, including nested assets', () => fixture(async (root) => {
+  await mkdir(join(root, 'orbit'));
+  const sheet = '<link rel="stylesheet" href="/assets/flight.css">';
+  const css = 'body{background:url(./ocean.webp)}';
+  await writeFile(join(root, 'orbit/index.html'), page(sheet + randomBytes(100 * 1024).toString('hex')));
+  await writeFile(join(root, 'assets/flight.css'), css + '/*' + 'x'.repeat(40 * 1024) + '*/');
+  await writeFile(join(root, 'assets/ocean.webp'), Buffer.alloc(1024 * 1024));
+  await writeFile(join(root, 'about.html'), page('<a href="/orbit/">Orbit</a>'));
+  await expect(checkOutput(root)).resolves.toBeUndefined();
+  await writeFile(join(root, 'about.html'), page(sheet));
+  await expect(checkOutput(root)).rejects.toThrow('Image budget exceeded');
+  await writeFile(join(root, 'assets/ocean.webp'), 'small');
+  await expect(checkOutput(root)).rejects.toThrow('CSS budget exceeded');
+  await writeFile(join(root, 'assets/flight.css'), 'body{background:url(https://example.com/ocean.webp)}');
+  await writeFile(join(root, 'about.html'), page());
+  await expect(checkOutput(root)).rejects.toThrow('External or inline asset');
 }));

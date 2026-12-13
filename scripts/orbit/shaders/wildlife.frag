@@ -7,7 +7,7 @@ vec3 gull(vec3 n, vec3 v, float depth) {
     float facing=dot(n,lightDir);
     float noV=sat(dot(n,v));
     vec3 direct=warm*(.49+1.66*sunlight(pos));
-    vec3 ambient=mix(vec3(.045,.074,.109),vec3(.49,.56,.657),n.y*.5+.5);
+    vec3 ambient=irradiance(pos,n).rgb;
     vec3 result=base*(ambient+direct*max(facing,0.));
     float span=abs(local.z);
     if(kind<.5) {
@@ -39,11 +39,11 @@ vec3 gull(vec3 n, vec3 v, float depth) {
 
 vec3 sardine(vec3 n, vec3 v, float depth) {
     vec3 reflected=reflect(-v,n);
-    vec3 sunlit=normalize(vec3(.19,1.,-.7));
+    vec3 sunlit=waterSun();
     float sky=sm(.02,.92,reflected.y);
     vec3 ocean=mix(vec3(.014,.073,.118),vec3(.44,.82,.94),sky);
     float shine=sat(dot(sunlit,reflected));
-    vec3 result=base*(ocean+vec3(.028,.083,.109));
+    vec3 result=base*(ocean+vec3(.028,.083,.109))*(.71+1.94*caustic(pos));
     if (kind<3.5) {
         float band=sm(.0037,.0005,abs(local.y-.002));
         float glimmer=pow(sat(1.-abs(reflected.y-.54)),5.);

@@ -7,28 +7,28 @@ export function mountOrbit() {
   if (!root) return;
   const canvas = root.querySelector('canvas')!;
   const status = document.getElementById('status')!;
+  const download = document.getElementById('download')!;
   const controls = document.getElementById('controls')!;
   const start = document.getElementById('start')!;
+  const silent = document.getElementById('silent')!;
   const play = document.getElementById('play')!;
   const sound = document.getElementById('sound')!;
   const fullscreen = document.getElementById('fullscreen')!;
   const events = new AbortController();
   const { signal } = events;
   const clock = flightClock(signal);
-  const mobile = matchMedia('(pointer: coarse)').matches;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   fullscreen.hidden = !document.fullscreenEnabled || !root.requestFullscreen;
   let world: Awaited<ReturnType<typeof createWorld>> = null;
   let idle: number | undefined;
   let attempt = 0;
-  let wanted = true;
+  let wanted: boolean | undefined;
   let audible = false;
   let frame = 0;
   let previous = 0;
   let sample = 0;
   let frames = 0;
-  const limit = mobile ? 1200000 : 3686400;
-  let budget = mobile ? 850000 : 2073600;
+  let supersampling = 2;
   let fast = 0;
   let x = 0;
   let y = 0;
@@ -45,19 +45,21 @@ export function mountOrbit() {
     }
   }
 
-  function state(next: string, message = '', action = '') {
+  function state(next: string, message = '') {
     root.dataset.state = next;
     status.textContent = message;
-    start.hidden = !action;
-    start.textContent = action;
-    controls.hidden = next === 'loading' || !!action;
+    download.textContent = '';
+    start.hidden = next !== 'ready' && next !== 'error';
+    start.textContent = next === 'error' ? 'Try again' : 'Play with sound';
+    silent.hidden = next !== 'ready' && next !== 'starting';
+    controls.hidden = next !== 'playing' && next !== 'paused' && next !== 'ended';
     if (next === 'ended') play.setAttribute('aria-label', 'Replay');
     else play.setAttribute('aria-label', next === 'paused' ? 'Play' : 'Pause');
     reveal();
   }
 
   function queue() {
-    if (!frame && !document.hidden && world && !controls.hidden) frame = requestAnimationFrame(draw);
+    if (!frame && !document.hidden && world) frame = requestAnimationFrame(draw);
   }
 
   function stop() {
@@ -84,20 +86,21 @@ export function mountOrbit() {
     const smoothing = 1 - Math.exp(-elapsed / 160);
     x += (targetX - x) * smoothing;
     y += (targetY - y) * smoothing;
-    if (wanted && ++frames >= 36) {
+    const width = root.clientWidth;
+    const height = root.clientHeight;
+    if (wanted && width && height && ++frames >= 36) {
       const duration = now - sample;
-      fast = duration < 660 ? fast + 1 : 0;
-      if (duration > 900) budget = Math.max(320000, Math.floor(canvas.width * canvas.height * 0.73));
-      if (fast === 4) {
-        budget = Math.min(limit, Math.ceil(budget * 1.25));
+      fast = seconds >= 4.5 && duration < 660 ? fast + 1 : 0;
+      if (duration > 900) {
+        supersampling = Math.max(1, supersampling - 0.25);
+      } else if (fast === 4) {
+        supersampling = Math.min(2, supersampling + 0.25);
         fast = 0;
       }
       frames = 0;
       sample = now;
     }
-    const width = root.clientWidth;
-    const height = root.clientHeight;
-    if (width && height) world.draw(width, height, seconds, x, y, budget, reduced);
+    if (width && height) world.draw(width, height, seconds, x, y, supersampling, reduced);
     if (wanted && seconds === LENGTH) {
       wanted = false;
       stop();
@@ -107,28 +110,49 @@ export function mountOrbit() {
 
   async function load() {
     const id = ++attempt;
-    state('loading', 'Loading');
+    state('loading', 'Loading the scene');
     try {
       const { createWorld } = await import('./world.ts');
       if (signal.aborted || id !== attempt) return;
-      const scene = await createWorld(canvas, signal, mobile);
+      const scene = await createWorld(canvas, signal, (message, mb) => {
+        if (signal.aborted || id !== attempt) return;
+        if (status.textContent !== message) status.textContent = message;
+        download.textContent = mb ? `${mb} MB` : '';
+      });
       if (signal.aborted || id !== attempt) return scene?.dispose();
-      if (!scene) return state('error', 'WebGL 2 is unavailable', 'Try again');
+      if (!scene) return state('error', 'WebGL 2 is unavailable');
       world = scene;
       draw(performance.now());
-      if (wanted) resume();
+      if (wanted === undefined) state('ready');
+      else if (wanted) resume();
       else state(clock.time() === LENGTH ? 'ended' : 'paused');
     } catch {
       if (signal.aborted || id !== attempt) return;
       world?.dispose();
       world = null;
-      state('error', 'Could not load the scene', 'Try again');
+      state('error', 'Could not load the scene');
     }
+  }
+
+  async function begin(withSound: boolean) {
+    const id = attempt;
+    if (withSound) {
+      state('starting', 'Preparing sound');
+      await setSound(true);
+      if (id !== attempt || signal.aborted || wanted !== undefined) return;
+      if (!audible) return state('ready', 'Sound unavailable. Try again or play muted.');
+    } else if (audible) void setSound(false);
+    wanted = true;
+    resume();
   }
 
   function togglePlayback() {
     if (!world) {
       if (!start.hidden) void load();
+      return;
+    }
+    if (wanted === undefined) {
+      if (root.dataset.state === 'ready') void begin(true);
       return;
     }
     if (!wanted && clock.time() === LENGTH) {
@@ -143,10 +167,10 @@ export function mountOrbit() {
     }
   }
 
-  function toggleSound() {
-    audible = !audible;
+  async function setSound(enabled: boolean) {
+    audible = enabled;
     sound.setAttribute('aria-label', audible ? 'Mute' : 'Unmute');
-    void clock.sound(audible).catch(() => {
+    await clock.sound(audible).catch(() => {
       audible = false;
       sound.setAttribute('aria-label', 'Unmute');
     });
@@ -175,7 +199,7 @@ export function mountOrbit() {
       if (event.target instanceof HTMLButtonElement) return;
       event.preventDefault();
       togglePlayback();
-    } else if (event.key.toLowerCase() === 'm' && !controls.hidden) toggleSound();
+    } else if (event.key.toLowerCase() === 'm' && !controls.hidden) void setSound(!audible);
     else if (event.key.toLowerCase() === 'f') void toggleFullscreen();
     else if (event.key === 'Escape' && wanted && !document.fullscreenElement) togglePlayback();
   }
@@ -212,6 +236,7 @@ export function mountOrbit() {
     event.preventDefault();
     attempt++;
     stop();
+    if (wanted === undefined && audible) void setSound(false);
     world?.dispose();
     world = null;
     state('loading', 'Restoring scene');
@@ -230,13 +255,13 @@ export function mountOrbit() {
   }, { signal });
   canvas.addEventListener('click', () => {
     if (root.dataset.state === 'ended' && !dragged) togglePlayback();
-    else if (!controls.hidden && !audible && !dragged) toggleSound();
     else reveal();
   }, { signal });
   root.addEventListener('focusin', reveal, { signal });
   start.addEventListener('click', togglePlayback, { signal });
+  silent.addEventListener('click', () => void begin(false), { signal });
   play.addEventListener('click', togglePlayback, { signal });
-  sound.addEventListener('click', toggleSound, { signal });
+  sound.addEventListener('click', () => void setSound(!audible), { signal });
   fullscreen.addEventListener('click', () => void toggleFullscreen(), { signal });
   window.addEventListener('pagehide', (event) => {
     if (!event.persisted) unmount();

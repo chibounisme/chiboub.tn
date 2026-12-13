@@ -1,5 +1,5 @@
-import { readdir, stat } from 'node:fs/promises';
-import { extname, join, relative } from 'node:path';
+import { stat } from 'node:fs/promises';
+import { extname, join } from 'node:path';
 
 export const maxImageBytes = 80 * 1024;
 const imageExtensions = new Set([
@@ -13,25 +13,14 @@ const imageExtensions = new Set([
   '.ico',
 ]);
 
-export async function checkImageBudget(root: string) {
-  for (const entry of await readdir(root, {
-    recursive: true,
-    withFileTypes: true,
-  })) {
-    if (
-      !entry.isFile() ||
-      !imageExtensions.has(extname(entry.name).toLowerCase())
-    ) {
-      continue;
-    }
-    const path = join(entry.parentPath, entry.name);
-    const { size } = await stat(path);
-    if (size > maxImageBytes) {
-      throw new Error(
-        `Image budget exceeded: ${relative(root, path)} is ${size} bytes; ` +
-        `the limit is ${maxImageBytes} bytes (80 KiB). ` +
-        'Resize to the rendered dimensions and compress before publishing.',
-      );
-    }
+export async function checkImageBudget(root: string, file: string) {
+  if (!imageExtensions.has(extname(file).toLowerCase())) return;
+  const { size } = await stat(join(root, file));
+  if (size > maxImageBytes) {
+    throw new Error(
+      `Image budget exceeded: ${file} is ${size} bytes; ` +
+      `the limit is ${maxImageBytes} bytes (80 KiB). ` +
+      'Resize to the rendered dimensions and compress before publishing.',
+    );
   }
 }

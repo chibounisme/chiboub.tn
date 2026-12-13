@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
+import { grid, islands, landmarks } from '../scripts/orbit/geometry.ts';
 
 it('builds readable pages with valid assets and removes deleted posts on rebuild', async () => {
   const project = resolve(import.meta.dirname, '..');
@@ -163,12 +164,16 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
     const model = assets.find((name) => name.endsWith('.glb'));
     const score = assets.find((name) => name.endsWith('.mp3'));
     expect(scene).toContain('/assets/' + model);
+    const light = assets.find((name) => /^irradiance-.*\.bin$/.test(name));
+    expect(scene).toContain('/assets/' + light);
     expect(player).toContain('/assets/' + score);
     expect(assets.some((name) => /\.(mp4|webm|mov)$/.test(name))).toBe(false);
     const bytes = await readFile(join(root, 'dist/assets', model!));
     expect(bytes.toString('ascii', 0, 4)).toBe('glTF');
     const gltf = bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12));
     const modelData = JSON.parse(gltf) as {
+      accessors: { count: number }[];
+      meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[];
       nodes: { name: string; mesh?: number; extras?: { swarm?: number[][]; instances?: number[][] } }[];
     };
     expect(modelData).toMatchObject({
@@ -176,6 +181,20 @@ it('builds readable pages with valid assets and removes deleted posts on rebuild
       animations: [{ name: 'Breach' }],
     });
     const part = (name: string) => modelData.nodes.find((node) => node.name === name);
+    const primitive = (name: string) => modelData.meshes[part(name)!.mesh!]!.primitives[0]!;
+    const count = (name: string) => modelData.accessors[primitive(name).attributes.POSITION]!.count;
+    const staticVertices = [...landmarks, ...islands].reduce((sum, name) =>
+      sum + count(name) * (part(name)!.extras?.instances?.length ?? 1), 0);
+    const probes = grid.width * grid.height * grid.depth * 6;
+    const baked = await readFile(join(root, 'dist/assets', light!));
+    expect(baked.byteLength).toBe((staticVertices + probes) * 4);
+    expect(baked.subarray(0, staticVertices * 4).some((value, i) => i % 4 !== 3 && value > 0)).toBe(true);
+    // At the top corner of the grid, +Y receives more blue sky light than −Y.
+    const faceSize = grid.width * grid.height;
+    const skyBlue = (face: number) => baked[(staticVertices + (face + 1) * faceSize - 1) * 4 + 2]!;
+    expect(skyBlue(2)).toBeGreaterThan(skyBlue(3));
+    expect(modelData.accessors[primitive('Humpback').indices]!.count / 3).toBeGreaterThan(200000);
+    expect(part('Bell')).toBeUndefined();
     expect(part('Eclipse')?.mesh).toBeTypeOf('number');
     expect(part('Sky')?.extras?.swarm?.at(-1)).toHaveLength(8);
     expect(part('Fir')?.extras?.instances?.[0]).toHaveLength(9);
