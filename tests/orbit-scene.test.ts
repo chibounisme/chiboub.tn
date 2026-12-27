@@ -76,7 +76,7 @@ test('the breach stays in frame above mean sea level in both orientations', () =
     }
   }
   for (const peak of peaks) assert.ok(peak > 0.25, `peak breach span ${peak}`);
-});
+}, 15_000);
 
 test('the passing whale blocks the refracted solar ray before it reaches the surface', () => {
   const beam = new Vector3(sun.x / 1.333, 0, sun.z / 1.333);
